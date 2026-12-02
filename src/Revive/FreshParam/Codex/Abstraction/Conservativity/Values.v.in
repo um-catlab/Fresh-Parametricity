@@ -1,0 +1,42 @@
+(* Values are observed through ret in CtxEquiv.ctx_equiv_v. The native
+   open value wrapper Wv is continuation-passing and produces a computation.
+   WG therefore wraps a returned value at the computation interface F A. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLRules Derived Translate CtxEquiv.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Transfer.
+Import ListNotations.
+
+Lemma return_hole A V :
+ subst_vl var_vty var_cty (scons V var_vl) (VThunk (ret A (var_vl 0)))=VThunk (ret A V).
+Proof. unfold ret;cbn;asimpl;rewrite rinstInst'_vty;reflexivity. Qed.
+
+Lemma congruent_returns G A V W : plV A=true -> G ⊢PLv V:A ->
+ G ⨾ [] ⨾ [] ⊩ PEq A V W -> G ⨾ [] ⨾ [] ⊩ PEqC (FTy A) (ret A V) (ret A W).
+Proof.
+ intros HA Vt D. unfold PEqC;rewrite <-(return_hole A V),<-(return_hole A W).
+ apply (eq_cong G [] [] A);[|rewrite return_hole|exact D];
+ constructor;apply T_Ret;[exact HA|constructor;reflexivity|exact HA|exact Vt].
+Qed.
+
+Lemma return_type A : plV A=true -> plC (FTy A)=true.
+Proof. intro H;unfold FTy;cbn;rewrite (proj1 pl_ren),H;reflexivity. Qed.
+
+Theorem literal G A V W : Forall (fun X=>plV X=true) G -> plV A=true ->
+ G ⊢PLv V:A -> G ⊢PLv W:A -> G ⨾ [] ⨾ [] ⊩ PEq A V W ->
+ ctx_equiv_v FPL G V W A.
+Proof.
+ intros HG HA Vt Wt D;unfold ctx_equiv_v.
+ eapply Transfer.literal;[exact HG|apply return_type,HA|eapply T_Ret;eassumption|eapply T_Ret;eassumption|].
+ apply congruent_returns;assumption.
+Qed.
+
+Theorem wrapped G A V W : Forall (fun X=>plV X=true) G -> plV A=true ->
+ G ⊢PLv V:A -> G ⊢PLv W:A -> G ⨾ [] ⨾ [] ⊩ PEq A V W ->
+ map trV G ⊢FPL WG G (FTy A) (trc (ret A V)) ≅ WG G (FTy A) (trc (ret A W)) : trC (FTy A).
+Proof.
+ intros HG HA Vt Wt D;eapply Transfer.wrapped;[exact HG|apply return_type,HA|eapply T_Ret;eassumption|eapply T_Ret;eassumption|].
+ apply congruent_returns;assumption.
+Qed.
+Print Assumptions literal.
+Print Assumptions wrapped.

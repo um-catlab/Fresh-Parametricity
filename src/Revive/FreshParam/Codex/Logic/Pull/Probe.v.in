@@ -1,0 +1,83 @@
+(* Pull-based recovery. A decoder restarts its generator's saved client with
+   a typed escape from the matching encoder back to the current decoder. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Scripted ControlTyped Soundness PLRules Derived.
+From Revive.FreshParam.Codex.Operational Require Import ChurchDictionary.
+Import ListNotations.
+
+Local Definition X := var_vty 0.
+Local Definition Z := var_cty 0.
+Definition aborting := TAllC (var_cty 0).
+Definition probeTy := TU (TArr X aborting).
+Local Definition f i := Force (var_vl i).
+
+(* Entered under hook, recursion, escape, client, control, choice. *)
+Definition send := VThunk (Lam X (TLamC (Lam (TU (TArr TBool Z))
+  (pick 7 Z (App (f 0) VTru) (TAppC (App (f 2) (var_vl 1)) Z))))).
+(* Entered under stop, yes, token, hook, recursion, escape, client, control,
+   choice. The probe takes an X and can resume the requesting yes continuation
+   at any computation answer type. *)
+Definition deliver := VThunk (Lam X (TLamC
+  (App (TAppC (f 1) Z) (VThunk (App (f 2) (var_vl 0)))))).
+Definition get := VThunk (Lam TBool (TLamC (Lam (TU (TArr X Z))
+  (App (TAppC (f 6) Z) (VThunk (Lam (escapeTy Z)
+    (App (TAppC (f 5) Z) (VThunk (App (f 4) deliver))))))))).
+Definition invoke := Fix (TArr probeTy Z) (Lam probeTy
+  (App (f 3) (VPair send get))).
+Definition dormant := VThunk (Lam X (TLamC (Fix Z (f 0)))).
+Definition pull := VThunk (TLamV (TLamC (Lam (TU (TArr (dict X TBool) Z))
+  (App (TAppC (f 1) Z) (VThunk (Lam (escapeTy Z) (App invoke dormant))))))).
+Lemma pull_typed : [controlTy;chooseTy] ⊢PLv pull : TU (provider TBool).
+Proof. tc. Qed.
+
+(* The inner key is itself the payload carried by the outer key. *)
+Definition nested (Y:vty) :=
+ bind (dict (dict TBool Y) Y) TObs (TAppV (f 0) (dict TBool Y))
+  (bind (dict TBool Y) TObs (TAppV (f 1) TBool)
+   (RecProd (var_vl 1)
+    (bind Y TObs (App (f 1) (var_vl 2))
+     (bind (dict TBool Y) TObs (App (f 1) (var_vl 0))
+      (RecProd (var_vl 0)
+       (bind Y TObs (App (f 1) VTru)
+        (RecProd (var_vl 7) (bind TBool TObs (App (f 0) (var_vl 2)) (Halt (var_vl 0)))))))))).
+Lemma nested_typed : [TU (provider TBool)] ⊢PLc nested TBool : TObs.
+Proof. tc. Qed.
+Definition realized := subst_uv effects (erv pull).
+Definition trial := subst_uc (scons realized (fun _ => UTru)) (erc (nested TBool)).
+Lemma realized_typed η : vdom (Model.tPV (semV (TU (provider TBool))) η) realized.
+Proof. exact (fund_val _ _ _ η effects effects pull_typed (effects_typed η)). Qed.
+
+(* Each Boolean labels an encoder: deliver, capture. The prefix follows the
+   two intended successful projections in the original client. The last
+   encoder was created by the replay of the first projection. *)
+Definition nested_script := [false;true;false;false;true;true].
+Definition dead := UFix (UForce (var_uv 0)).
+Lemma reaches_dormant : execute 600 nested_script trial = ([],dead).
+Proof. vm_compute; reflexivity. Qed.
+Lemma dead_diverges : udiv dead.
+Proof.
+ set (next := UForce (UThunk dead)).
+ assert (S : dead ⤳ next) by (apply US_Fix).
+ assert (T : next ⤳ dead) by constructor.
+ assert (K : forall c d, c ⤳* d -> (c=dead \/ c=next) -> d=dead \/ d=next).
+ { intros c d E; induction E; [auto|]. intros [-> | ->]; apply IHE;
+   [right;eapply ustep_det;eassumption|left;eapply ustep_det;eassumption]. }
+ intros c E. destruct (K _ _ E (or_introl eq_refl)) as [-> | ->];eauto.
+Qed.
+Theorem nested_replay_misses o : ~ observes nested_script trial o.
+Proof.
+ rewrite (execute_sound _ _ _ _ _ reaches_dormant). apply (no_divergent_outcome dead ([],o)),dead_diverges.
+Qed.
+Print Assumptions realized_typed.
+Print Assumptions nested_replay_misses.
+
+(* Reentering the older generator before it catches its first payload keeps
+   an armed copy in the inner receiver's saved continuation. The later
+   lookup can then pass through both typed probes. *)
+Definition overlapping_script := [false;false;true;false;true;true].
+Lemma two_live_probes : execute 600 overlapping_script trial = ([],UHalt UTru).
+Proof. vm_compute; reflexivity. Qed.
+Theorem overlapping_replay_returns : observes overlapping_script trial (UHalt UTru).
+Proof. eapply halting_after; [apply two_live_probes|constructor]. Qed.
+Print Assumptions overlapping_replay_returns.

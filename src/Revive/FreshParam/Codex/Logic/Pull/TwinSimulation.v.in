@@ -1,0 +1,91 @@
+(* Reify one public dialogue step by a finite interaction of typed methods.
+   The ledger is a proof device. No native sum tag or store is consulted by
+   the generated program. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import CompilerParameters PLRules Derived Soundness ControlTyped Scripted
+ Encoding Focus Emission TwinSpines TwinWorld TwinPackets TwinClosure TwinWire.
+From Revive.FreshParam.Codex.Logic.Worlds Require Import CastDepth.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Machine Bidirectional.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+
+Definition related st p := exists g, registry st = forget g /\ interprets g /\ cr (names g) (program st) p.
+Lemma initial_related m : FPL ∣ [] ∣ [] ⊢c m:TObs -> related (start m) (emitC m).
+Proof.
+ intro T;exists [];split;[reflexivity|split;[intros p c z []|]].
+ apply (proj2 (grow CompilerParameters.empty (names []) ltac:(intros ? ? []))).
+ apply (proj2 emits _ _ _ _ T eq_refl).
+Qed.
+Lemma value_closed R c k a z p : owns R c a -> carries R k z -> closedV (value p (Token a z)).
+Proof.
+ intros [_ [_ [F B]]] M;destruct M;unfold value;cbn [maker slot send_out receive_in];
+  apply close_dict;auto using close_blank_out,close_blank_in,close_represent,close_take_after.
+Qed.
+Lemma registered g c a k z p : interprets g -> owns (names g) c a -> carries (names g) k z ->
+ related (State ((p,Cell c k)::forget g) (created c) (old_heap c++[payload_type c]) (give c p))
+         (plug (tower a) (usubst1 (client_body a) (value p (Token a z)))).
+Proof.
+ intros G B K;exists ((p,(Cell c k,Token a z))::g);split;[reflexivity|].
+ split;[apply extends;[exact G|split;assumption]|].
+ apply resume_owner;[apply stable_names|eapply owns_grow;[apply extend_names|exact B]|].
+ apply new_name;eapply value_closed;eassumption.
+Qed.
+
+Definition cast_input t k (dst:owner) (dt:message) (src:owner) (st:message) x y n :=
+ plug k (request (value (Machine.receiver t) (Token dst dt))
+  (Encoding.packet (value (Machine.sender t) (Token src st)) x) y n).
+Lemma cast_context g t p : interprets g -> Forall strict (before_cast t) -> cr (names g) (cast_redex t) p ->
+ exists k d ds dm s ss sm x y n, p=cast_input t k ds dm ss sm x y n /\
+ In (Machine.receiver t,d) (forget g) /\ owns (names g) (born d) ds /\ carries (names g) (armed d) dm /\
+ In (Machine.sender t,s) (forget g) /\ owns (names g) (born s) ss /\ carries (names g) (armed s) sm /\
+ spine (names g) (before_cast t) k /\ vr (names g) (payload t) x /\ cr (names g) (success t) y /\
+ cr (names g) (failure t) n.
+Proof.
+ intros G F H;destruct (inspection_parts _ _ _ F H) as (k&to&from&x&y&n&->&Sp&Tr&Fr&V&Y&N).
+ destruct (use_names _ _ _ G Tr) as (d&ds&dm&Di&Db&Dm&->).
+ destruct (use_names _ _ _ G Fr) as (s&ss&sm&Si&Sb&Sm&->).
+ exists k,d,ds,dm,s,ss,sm,x,y,n;repeat first [assumption|reflexivity|apply conj].
+Qed.
+
+Theorem simulation st op z p : dialogue st op z -> Commands.good_keys (registry st) ->
+ scopedC 0 (program st) -> related st p -> exists q, related z q /\
+ forall tail o, term_obs o ->
+ (observes (encode (issue_optional op tail)) p o <-> observes (encode tail) q o).
+Proof.
+ intros D Good Scope (g&E&G&C).
+ destruct D as [d h L m n O|d c i F|d t F|d t c old i F I|d t c old i F I|d t c u F I|d t c u F I];
+ cbn [registry program] in Good,Scope,E,C;subst d.
+ all: try lazymatch type of C with cr _ (cast_redex _) _ => destruct (cast_context _ _ _ G F C) as
+  (k&rc&ra&rm&sc&sa&sm&x&y&n&E&RI&RB&RM&SI&SB&SM&Sp&V&Y&N) end.
+ - destruct (Focus.silent _ _ _ _ (proj1 O) (view_quiet _ _ O) _ (stable_names g) _ C) as (q&A&N).
+   exists q;split;[exists g;auto|]. intros tail o T;destruct A as [A|[-> _]];[apply (pure_prefix _ _ A (encode tail,o))|reflexivity].
+ - destruct (creation_parts _ _ _ F C) as (k&b&E&Sp&B).
+   destruct (scope_birth _ _ _ _ _ F (stable_names _) Scope C E) as [Ks Bs].
+   set (a:=Owner i k b). exists (plug k (usubst1 b (value i (Token a vacant)))).
+   split;[apply (registered g c a idle vacant i);[exact G|split;[exact Sp|auto]|constructor]|].
+   intros tail o T;cbn [issue_optional];rewrite E,encode_cons;apply packet_new,T.
+ - exists (plug k n);split;[exists g;split;[reflexivity|split;[exact G|apply replug;assumption]]|].
+   intros tail o T;cbn [issue_optional];rewrite E,encode_cons;apply packet_miss;reflexivity.
+ - assert (A:rc=Cell c old) by (eapply Commands.map_unique;[exact (proj1 Good)|exact RI|exact I]);subst rc.
+   destruct (scope_test _ _ _ _ _ _ F (stable_names _) Scope C ltac:(eexists;exact E) V Y) as [Ks [_ Ys]].
+   exists (plug (tower ra) (usubst1 (client_body ra) (value i (Token ra (pending k y)))));split.
+   + apply registered;[exact G|exact RB|constructor;assumption].
+   + intros tail o T;cbn [issue_optional];rewrite E,encode_cons;apply packet_pull;[reflexivity|exact T].
+ - assert (A:sc=Cell c old) by (eapply Commands.map_unique;[exact (proj1 Good)|exact SI|exact I]);subst sc.
+   destruct (scope_test _ _ _ _ _ _ F (stable_names _) Scope C ltac:(eexists;exact E) V Y) as [_ [Xs _]].
+   exists (plug (tower sa) (usubst1 (client_body sa) (value i (Token sa (filled x)))));split.
+   + apply registered;[exact G|exact SB|constructor;assumption].
+   + intros tail o T;cbn [issue_optional];rewrite E,encode_cons;apply packet_push,T.
+ - assert (A:sc=Cell c (waiting u)) by (eapply Commands.map_unique;[exact (proj1 Good)|exact SI|exact I]);subst sc.
+   cbn [armed] in SM;inversion SM;subst.
+   match goal with HK:spine _ (before_cast u) ?h, HY:cr _ (success u) ?b |- _ =>
+    exists (plug h (usubst1 b x));split;[exists g;split;[reflexivity|split;[exact G|eapply resume_test;eauto using stable_names]]|] end.
+   intros tail o T;cbn [issue_optional];rewrite encode_cons;apply packet_take;[reflexivity|exact T].
+ - assert (A:rc=Cell c (carrying u)) by (eapply Commands.map_unique;[exact (proj1 Good)|exact RI|exact I]);subst rc.
+   cbn [armed] in RM;inversion RM;subst.
+   match goal with V0:vr _ (payload u) ?v |- _ =>
+    exists (plug k (usubst1 y v));split;[exists g;split;[reflexivity|split;[exact G|eapply resume_test;eauto using stable_names]]|] end.
+   intros tail o T;cbn [issue_optional];rewrite encode_cons;apply packet_deliver;reflexivity.
+Qed.
+Print Assumptions simulation.

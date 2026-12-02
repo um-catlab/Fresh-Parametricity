@@ -1,0 +1,58 @@
+(* Every typed native observer of a PL equality is sound for executions
+   with one arbitrary payload opening. Tests with no matches are included. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Encoding Focus Routes Realization Search Reflection Emission CaseTypes RawTerms TypedInterface PLRules Derived Soundness CtxEquiv ControlTyped Scripted.
+Import ListNotations.
+
+Lemma contexts G B m n : output G B m n ->
+ (forall C D A, FPL ∣ G ⊢ B ⇝c C : D ⊢ A -> output D A (cplug C m) (cplug C n)) /\
+ (forall C D A, FPL ∣ G ⊢ B ⇝v C : D ⊢ A -> input D A (vplug C m) (vplug C n)).
+Proof.
+ intro E;apply ctx_typed_ind;intros;
+ repeat match goal with
+ | T:FPL ∣ [] ∣ _ ⊢c _:_ |- _ => pose proof (proj2 self _ _ _ _ T eq_refl);clear T
+ | T:FPL ∣ [] ∣ _ ⊢v _:_ |- _ => pose proof (proj1 self _ _ _ _ T eq_refl);clear T
+ end;
+ unfold output,input in *; cbn [cplug vplug emitV emitC handleG handleV handleC] in *;rewrite ?hvinst,?hcinst,?VG,?CG in *.
+ all: first [assumption | apply c_force;assumption | apply c_lam;assumption | eapply c_app;eassumption |
+  apply c_tlamV;assumption | apply c_tappV;assumption | apply c_tlamC;assumption | apply c_tappC;assumption |
+  apply c_recB;assumption | eapply c_recProd;eassumption | apply c_halt;assumption | apply c_fix;assumption |
+  eapply emit_new;eassumption | eapply emit_match;eassumption | eapply emit_inj;eassumption |
+  apply v_pair;assumption | apply v_thunk;assumption ].
+Qed.
+
+Lemma source_pair G B m n : Forall (fun A=>plV A=true) G -> plC B=true ->
+ G ⊢PLc m:B -> G ⊢PLc n:B -> G ⨾ [] ⨾ [] ⊩ PEqC B m n -> output G B m n.
+Proof.
+ intros HG HB M N D;unfold output;rewrite (source_env _ HG),(proj2 source_types _ HB),
+ (proj2 source_emission _ _ _ _ M),(proj2 source_emission _ _ _ _ N).
+ intros ρ γ δ W R;set (d:=fun _:nat=>existT lsem KProp False : {τ:lsk & lsem τ}).
+ assert (F:GrelP (eL ρ) G γ γ) by (intros i A T;exact (proj1 (proj2 (R _ _ T)))).
+ pose proof (soundness _ _ _ _ D (eL ρ) γ d ltac:(intros i;cbn;tauto) F
+ ltac:(intros [|i] τ Ht;discriminate) ltac:(intros φ [])) as H.
+ apply holds_PEqC in H. destruct (tRC_sat (semC B) ρ W) as [L _].
+ eapply L;[exact H|exact (proj2 fundamental _ _ _ _ N ρ γ δ W R)].
+Qed.
+Lemma same_scripts m n : output [] TObs m n -> forall s o, observes s (emitC m) (ans o) <-> observes s (emitC n) (ans o).
+Proof.
+ intros D s o;pose proof (D (diag fixed_env) var_uv var_uv (wf_diag _) ltac:(intros [|i] A T;discriminate)) as H.
+ rewrite !instId'_uc in H;exact (H [] [] empty_stack (s,ans o) (ans_observed o)).
+Qed.
+Lemma uplift :
+ (forall S G x A,PL ∣ S ∣ G ⊢v x:A -> FPL ∣ S ∣ G ⊢v x:A) /\
+ (forall S G m B,PL ∣ S ∣ G ⊢c m:B -> FPL ∣ S ∣ G ⊢c m:B).
+Proof. apply typed_ind;intros;try discriminate;econstructor;eauto;exact I. Qed.
+
+Theorem literal_single_opening G B m n :
+ Forall (fun A=>plV A=true) G -> plC B=true -> G ⊢PLc m:B -> G ⊢PLc n:B ->
+ G ⨾ [] ⨾ [] ⊩ PEqC B m n -> forall C,ctx_typed FPL C G B -> forall o,
+ (first_hit [] (cplug C m) o -> at_most_one (cplug C n) o) /\
+ (first_hit [] (cplug C n) o -> at_most_one (cplug C m) o).
+Proof.
+ intros HG HB M N D C T o. pose proof (proj1 (contexts _ _ _ _ (source_pair _ _ _ _ HG HB M N D)) C _ _ T) as H.
+ pose proof (proj1 (plug_typed _ _ _ _ (proj2 uplift _ _ _ _ M)) _ _ _ T) as L.
+ pose proof (proj1 (plug_typed _ _ _ _ (proj2 uplift _ _ _ _ N)) _ _ _ T) as R.
+ split;apply single_opening_test;try assumption;intro s;apply (same_scripts _ _ H s o).
+Qed.
+Print Assumptions literal_single_opening.

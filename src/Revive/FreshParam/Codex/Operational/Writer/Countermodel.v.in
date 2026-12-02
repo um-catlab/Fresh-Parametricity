@@ -1,0 +1,105 @@
+(* The single computation p:F Dict in Replay.v is not copyable in PL.
+   A writer-model supplier emits one event and returns a rigid dictionary. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Soundness PLExamples Derived.
+From Revive.FreshParam.Codex.Operational Require Import Canonical Replay ChurchDictionary.
+Import ListNotations.
+
+Lemma under_stack k m n : event m n -> event (plug k m) (plug k n).
+Proof. revert m n. induction k; intros; [assumption|]. cbn. apply IHk, event_app; assumption. Qed.
+
+Lemma writer_compatible (P : CPER) m n : P m n -> P (UTick m) (UTick n).
+Proof.
+  intros H. apply cper_closed. intros k k' Hk [[|c] o] Ho.
+  - split; intro E; exfalso. all: eapply event_at_zero; [apply under_stack, event_head|exact E].
+  - rewrite (event_prefix _ _ (under_stack k _ _ (event_head m))),
+            (event_prefix _ _ (under_stack k' _ _ (event_head n))).
+    apply (Hk _ _ H (c,o)), Ho.
+Qed.
+
+Lemma empty_stack : perp (Lift obs_rel) [] [].
+Proof.
+  intros c d [[Dc Dd] | [[[Ec _] [Ed _]] | (t & u & [Ec _] & [Ed _] & _ & _ & (b & -> & -> & _))]] o _.
+  - split; intro H; exfalso; [exact (no_divergent_outcome c o Dc H)|exact (no_divergent_outcome d o Dd H)].
+  - exact (iff_trans (silent_prefixes _ _ Ec o) (iff_sym (silent_prefixes _ _ Ed o))).
+  - exact (iff_trans (silent_prefixes _ _ Ec o) (iff_sym (silent_prefixes _ _ Ed o))).
+Qed.
+
+Definition producer := TLamV (Derived.ret (dict (var_vty 0) (var_vty 1))
+  (VPair (VThunk (Lam (var_vty 0) Err)) (VThunk (Lam (var_vty 1) Err)))).
+Lemma producer_typed : [] ⊢PLc producer : provider Y.
+Proof.
+  apply T_TLamV, Derived.T_Ret; [reflexivity|]. apply T_Pair.
+  all: apply T_Thunk, T_Lam; [reflexivity|apply T_Err; reflexivity].
+Qed.
+
+Definition carrier := PEnv (fun _ => boolPER) (fun _ => obsC).
+Definition supplier := UTick (erc producer).
+Definition γ := scons (UThunk supplier) (fun _ => UTru).
+Definition empty_logical : senv := fun _ => existT lsem KProp False.
+Lemma empty_wf : Dwf empty_logical.
+Proof. intros i; cbn; tauto. Qed.
+
+Lemma well_variables : GrelP carrier [Src] γ γ.
+Proof.
+  intros [|[|i]] A H; cbn in H; try discriminate. inversion H; subst A.
+  exists supplier,supplier. split; [reflexivity|]. split; [reflexivity|]. apply writer_compatible.
+  exact (fund_comp [] producer (provider Y) carrier (fun _ => UTru) (fun _ => UTru)
+    producer_typed ltac:(intros [|i] a He; discriminate)).
+Qed.
+
+(* Ignore both initial conversion functions, run the supplied computation,
+   and report success. The memoized branch writes once, the replay writes twice. *)
+Definition rerun := VThunk (Lam encT (Lam decT (Lam (TU (FTy D))
+  (bind D TObs (Force (var_vl 0)) (Halt VTru))))).
+Definition memoized := with_dictionary rerun (call (var_vl 0)) cached.
+Definition repeated := with_dictionary rerun (call (var_vl 0)) (call (var_vl 3)).
+
+Ltac step_pure :=
+  first [apply US_Force | apply US_Beta | apply US_RecProd |
+     apply US_ErrApp | apply US_App; step_pure].
+Ltac step_effect := first [apply event_head|apply event_app; step_effect].
+Ltac count_events :=
+  first [solve [apply finished; constructor] |
+    eapply silent; [step_pure|cbn; count_events] |
+    eapply wrote; [step_effect|cbn; count_events]].
+
+Lemma one_event : outcome (subst_uc γ (erc memoized)) (1,UHalt UTru).
+Proof. eexists; vm_compute; count_events. Qed.
+
+Lemma result_unique s c m t : execution s c m t -> forall n d t', execution n d m t' ->
+  c=d /\ t=t'.
+Proof.
+  induction 1; intros n0 d t' E; inversion E; subst.
+  - auto.
+  - exfalso; eapply uterm_no_step; eassumption.
+  - exfalso; eapply terminal_no_event; eassumption.
+  - exfalso; eapply uterm_no_step; eassumption.
+  - match goal with A : ?m ⤳ ?a, B : ?m ⤳ ?b |- _ =>
+      assert (a=b) by (eapply ustep_det; [exact A|exact B]); subst b end. eauto.
+  - exfalso; eapply event_pure_exclusive; eassumption.
+  - exfalso; eapply terminal_no_event; eassumption.
+  - exfalso; eapply event_pure_exclusive; eassumption.
+  - match goal with A : event ?m ?a, B : event ?m ?b |- _ =>
+      assert (a=b) by (eapply event_det; [exact A|exact B]); subst b end.
+    match goal with H : execution _ _ _ _ |- _ => specialize (IHexecution _ _ _ H) end.
+    intuition congruence.
+Qed.
+
+Lemma two_events : outcome (subst_uc γ (erc repeated)) (2,UHalt UTru).
+Proof. eexists; vm_compute; count_events. Qed.
+
+Theorem replay_not_derivable : ~ ([Src] ⨾ [] ⨾ [] ⊩ replay (var_vl 0)).
+Proof.
+  intro Hd. pose proof (D_AllVE _ _ _ _ _ rerun Hd ltac:(tc)) as H.
+  change ([Src] ⨾ [] ⨾ [] ⊩ PEqC TObs memoized repeated) in H.
+  pose proof (soundness _ _ _ _ H carrier γ empty_logical empty_wf
+    well_variables ltac:(intros [|i] τ E; discriminate) ltac:(intros φ [])) as HS.
+  apply holds_PEqC in HS.
+  specialize (HS [] [] empty_stack (1,UHalt UTru) (or_introl eq_refl)).
+  destruct (proj1 HS one_event) as [n E], two_events as [m F].
+  destruct (result_unique _ _ _ _ E _ _ _ F) as [impossible _]. discriminate.
+Qed.
+
+Print Assumptions replay_not_derivable.

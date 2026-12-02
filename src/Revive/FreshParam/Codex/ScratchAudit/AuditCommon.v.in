@@ -1,0 +1,89 @@
+(* A Church name generator and two nonlinear tests in the frozen FPL calculus. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition S := TCase TBool.
+Definition B := FTy S.
+Definition compare_names x y :=
+  RecOSum x (VInj y VTru) (Halt VTru) (Halt VFls).
+Definition once p := bind S TObs (Force p) (compare_names (var_vl 0) (var_vl 0)).
+Definition twice p := bind S TObs (Force p)
+  (bind S TObs (Force (ren_vl id id shift p)) (compare_names (var_vl 1) (var_vl 0))).
+Definition give := ret S (var_vl 0).
+Definition name_source := New TBool give.
+Definition left_obs := once (VThunk name_source).
+Definition right_obs := twice (VThunk name_source).
+
+Definition R := lam2 B B (appC (eqR (TU TObs)) (once (var_vl 1)) (twice (var_vl 0))).
+Definition rho := PLLogic.REnv (fun _ => TBool) (fun _ => TBool) (fun _ => eqR TBool)
+  (fun _ => B) (fun _ => B) (fun _ => R).
+
+Lemma adm : [] ⨾ [] ⨾ [] ⊩F PAdm B B R.
+Proof.
+  exact (F_Adm2Comp [] [] [] B B TObs TObs (eqR (TU TObs))
+    (once (var_vl 0)) (twice (var_vl 0)) ltac:(tcF) ltac:(tcF) (F_AdmEq [] [] [] TObs)).
+Qed.
+
+Definition Kty := TU (TArr S TObs).
+Definition bodyB := TArr (TU (TArr S (var_cty 0))) (var_cty 0).
+
+(* The archival checker intentionally does not infer a type for Err.
+   Reconstruct that annotation from the F(Case Bool) evaluation context. *)
+Ltac typed :=
+  first [solve [tcF] | solve [apply T_Err; exact I] |
+    solve [apply T_Thunk; typed] | solve [apply T_Force; typed] |
+    solve [apply T_Lam; [exact I|typed]] |
+    solve [apply (T_App _ _ _ _ _ Kty); typed] |
+    solve [apply (T_TAppC _ _ _ _ bodyB TObs); [exact I|typed]]].
+
+Ltac beta_step :=
+  cbv beta delta [PEqC] iota;
+  lazymatch goal with
+  | |- fderiv ?G ?D0 ?P (PEq (TU ?bt) (VThunk ?m0) (VThunk ?n)) =>
+    let m := eval vm_compute in m0 in
+    let t := eval vm_compute in bt in
+    change (fderiv G D0 P (PEqC t m n));
+    lazymatch m with
+    | Force (VThunk ?m1) => apply F_BetaU; typed
+    | App (Lam ?A ?m1) ?v => apply (F_BetaLam G D0 P A m1 v t); typed
+    | TAppC (TLamC ?m1) ?A =>
+      let bT := eval vm_compute in (inferFC (shiftC G) m1) in
+      lazymatch bT with Some ?C => apply (F_BetaTC G D0 P m1 C A); typed end
+    | RecOSum ?s (VInj ?s ?v) ?m1 ?m2 =>
+      apply (F_BetaOSum G D0 P s v m1 m2 TBool t); typed
+    | App Err ?v => apply (F_ErrApp G D0 P v Kty t); typed
+    | TAppC Err TObs => apply (F_ErrAppC G D0 P bodyB TObs)
+    | App ?m1 ?v =>
+      first [let aT := eval vm_compute in (inferFV G v) in
+             lazymatch aT with Some ?A => apply (F_CongApp G D0 P A); [beta_step|typed] end
+            |apply (F_CongApp G D0 P Kty); [beta_step|typed]]
+    | TAppC ?m1 ?A =>
+      first [let bT := eval vm_compute in (inferFC G m1) in
+             lazymatch bT with Some (TAllC ?C) => eapply (F_CongTAppC G D0 P C m1 _ A); beta_step end
+            |eapply (F_CongTAppC G D0 P bodyB m1 _ A); beta_step]
+    end
+  end.
+Ltac reduces :=
+  first [solve [apply F_Refl; typed] |
+    eapply feq_trans with (V := VThunk _); [beta_step|reduces|typed]].
+Ltac common result :=
+  eapply feq_trans with (V := VThunk result);
+    [reduces|apply feq_sym; [typed|reduces]|typed].
+
+Lemma pointed : [] ⨾ [] ⨾ [] ⊩F Pointed R.
+Proof.
+  apply (F_NfI _ _ _ _ 6). vm_compute. common Err.
+Qed.
+
+Ltac formation :=
+  first [solve [ltcF] | solve [typed] |
+    solve [eapply FL_AppV; [|tcF]; formation] |
+    solve [eapply FL_AppV; [ltcF|]; formation] |
+    solve [eapply FL_AppL; [|ltcF]; formation] |
+    solve [eapply FL_AppL; [ltcF|]; formation] |
+    solve [eapply FL_AppV; formation] | solve [constructor; formation]].
+Ltac normalize H := apply (F_NfE _ _ _ _ 10) in H; vm_compute in H.
+

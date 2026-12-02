@@ -1,0 +1,38 @@
+(* Realization of every certified public dialogue by one execution of the
+   compiled client. A native run provides the scope of the active program
+   at each cut. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import PLRules Derived Soundness ControlTyped Scripted
+ Encoding Emission LiteralTransfer TwinWorld TwinSimulation Exposure.
+From Revive.FreshParam.Codex.Nominal Require Import Replay.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Machine Bidirectional.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+Lemma issued st op z tail : dialogue st op z -> Commands.good_keys (registry st) ->
+ script_from (project st) (issue_optional op tail) -> move st z /\ script_from (project z) tail.
+Proof.
+ intros D G W;destruct op as [p|];cbn [issue_optional] in W.
+ - inversion W;subst. match goal with E:protocol _ _ ?v |- _ =>
+    destruct (consume _ _ _ D G v E) as [M <-];auto end.
+ - destruct (consume _ _ _ D G (project st) eq_refl) as [M ->];auto.
+Qed.
+Lemma realize_dialogue m (T:FPL ∣ [] ∣ [] ⊢c m:TObs) st word z rest :
+ plays st word z rest -> forall p o, run (start m) st -> Commands.good_keys (registry st) ->
+ script_from (project st) word -> related st p -> program z=observation o ->
+ observes (encode word) p (observation_code o).
+Proof.
+ induction 1 as [st tail|st q z op tail rest D _ IH];intros p o Run G W R End.
+ - destruct R as (g&_&_&C);rewrite End in C;rewrite (end_shape _ _ _ C);apply end_reached.
+ - destruct (issued _ _ _ _ D G W) as [M V].
+   destruct (simulation _ _ _ _ D G (well_scoped _ _ (erased_typing _ _ _ T Run)) R) as (r & S & K).
+   apply (proj2 (K tail _ (valid_observation o))).
+   eapply IH;[eapply more;eassumption|eapply key_invariant;eassumption|exact V|exact S|exact End].
+Qed.
+Theorem realize m word z o : FPL ∣ [] ∣ [] ⊢c m:TObs -> certified word ->
+ plays (start m) word z [] -> program z=observation o ->
+ observes (encode word) (emitC m) (observation_code o).
+Proof.
+ intros T W P End;eapply (realize_dialogue m T);[exact P|constructor|apply Commands.good_empty|
+ exact W|apply initial_related,T|exact End].
+Qed.
+Print Assumptions realize.

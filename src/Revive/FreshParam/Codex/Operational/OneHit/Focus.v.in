@@ -1,0 +1,91 @@
+(* Isolate the strict application spine at a generation or a match. For
+   allocation, the exposed client can be resumed with any representation
+   of the new key in a future name relation, under its original stack. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Encoding Protocol PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+Inductive action := quiet | alloc | open (dst src:nat) (x:vl).
+Fixpoint view m := match m with
+ | App f _ | TAppV f _ | TAppC f _ => view f
+ | New _ _ => alloc
+ | RecOSum (VName dst) (VInj (VName src) x) _ _ => open dst src x
+ | _ => quiet end.
+Definition improves p q m n := p ⤳ q \/ (p=q /\ ntappC n<ntappC m).
+Create HintDb onehit.
+Local Hint Constructors vr cr ustep : onehit.
+Local Hint Resolve one two type1 type2 : onehit.
+
+Lemma silent L m J n : OpSem.step L m J n -> view m=quiet -> forall R, stable R ->
+ forall p, cr R m p -> exists q, improves p q m n /\ cr R n q.
+Proof.
+ induction 1;intros Q R K p T;cbn [view] in Q;try discriminate;inversion T;subst.
+ all: repeat match goal with
+ | F:vr _ (VThunk _) _ |- _ => inversion F;subst;clear F
+ | F:vr _ (VPair _ _) _ |- _ => inversion F;subst;clear F
+ | F:vr _ VTru _ |- _ => inversion F;subst;clear F
+ | F:vr _ VFls _ |- _ => inversion F;subst;clear F
+ | F:cr _ (Lam _ _) _ |- _ => inversion F;subst;clear F
+ | F:cr _ (TLamV _) _ |- _ => inversion F;subst;clear F
+ | F:cr _ (TLamC _) _ |- _ => inversion F;subst;clear F
+ | F:cr _ Err _ |- _ => inversion F;subst;clear F end.
+ all: try solve [eexists;split;[left;econstructor|eauto with onehit]].
+ all: try solve [eexists;split;[right;split;[reflexivity|cbn [ntappC];unfold tsubstV,tsubstC;rewrite ?(proj2 ntapp_tsubst);lia]|eauto with onehit]].
+ all: specialize (IHstep Q R K).
+ all: match goal with F : cr _ ?m _ |- _ => specialize (IHstep _ F) end.
+ all: destruct IHstep as [q [I A0]];destruct I as [P|[E2 E]].
+ all: try rewrite E2 in *.
+ all: eexists;split;[unfold improves;first [left;eassumption|left;constructor;eassumption|right;split;[reflexivity|cbn [ntappC];lia]]|eauto with onehit].
+Qed.
+
+Lemma plug_join a b p : plug (a++b) p=plug b (plug a p).
+Proof. revert p;induction a;cbn;auto. Qed.
+Lemma lift_app R v w p h n : vr R v w -> cr R n (plug h p) ->
+ cr R (App n v) (plug (h++[w]) p).
+Proof. intros V T;rewrite plug_join;constructor;assumption. Qed.
+Lemma allocation L m J n : OpSem.step L m J n -> view m=alloc -> forall R p, cr R m p ->
+ exists h b, p=plug h (fresh b) /\
+  forall S k, stable S -> extension R S -> S (length L) k ->
+    cr S n (plug h (usubst1 b k)).
+Proof.
+ induction 1;intros Eact R p T;cbn [view] in Eact; try discriminate;inversion T;subst.
+ - exists [],n;split;[reflexivity|]. intros S k K E V;apply (one K);[eapply (proj2 (grow _ _ E));eassumption|constructor;exact V].
+ - match goal with H:cr _ ?m _ |- _ => destruct (IHstep Eact R _ H) as (h & b & -> & F) end.
+   exists (h++[w]),b;rewrite !plug_join;split;[reflexivity|]. intros S k K E V0;rewrite plug_join; apply c_app; [apply F;assumption|exact (proj1 (grow _ _ E) _ _ H4)].
+ - match goal with H:cr _ ?m _ |- _ => destruct (IHstep Eact R _ H) as (h & b & -> & F) end.
+   exists h,b;split;[reflexivity|]. intros;apply c_av,F;assumption.
+ - match goal with H:cr _ ?m _ |- _ => destruct (IHstep Eact R _ H) as (h & b & -> & F) end.
+   exists h,b;split;[reflexivity|]. intros;apply c_ac,F;assumption.
+Qed.
+
+Lemma opening L m J n : OpSem.step L m J n -> forall i j x, view m=open i j x -> forall R p, cr R m p ->
+ exists h to from v y no, p=plug h (request to (packet from v) y no) /\ R i to /\ R j from /\ vr R x v /\
+  (forall S w, i=j -> stable S -> extension R S -> vr S x w -> cr S n (plug h (usubst1 y w))).
+Proof.
+ induction 1;intros i j x Eact R p T;cbn [view] in Eact;try discriminate;inversion T;subst.
+ all: try match type of Eact with open _ _ _=open _ _ _ => injection Eact as <- <- <- end.
+ all: repeat match goal with
+ | F:vr _ (VName _) _ |- _ => inversion F;subst;clear F
+ | F:vr _ (VInj _ _) _ |- _ => inversion F;subst;clear F end.
+ - eexists [],_,_,_,_,_;repeat split;eauto. intros S0 w0 E K Grow W;apply (one K);[eapply (proj2 (grow _ _ Grow));eassumption|assumption].
+ - eexists [],_,_,_,_,_;repeat split;eauto;congruence.
+ - match goal with H:cr _ ?m _ |- _ =>
+   destruct (IHstep _ _ _ Eact R _ H) as (h & t & f & v & b & alt & -> & Rt & Rf & Rv & F) end.
+   exists (h++[w]),t,f,v,b,alt;rewrite !plug_join;repeat split;eauto.
+   intros S0 w0 E K Grow W;rewrite plug_join;apply c_app;[eapply F;eassumption|eapply (proj1 (grow _ _ Grow));eassumption].
+ - match goal with H:cr _ ?m _ |- _ =>
+   destruct (IHstep _ _ _ Eact R _ H) as (h & t & f & v & b & alt & -> & Rt & Rf & Rv & F) end.
+   exists h,t,f,v,b,alt;repeat split;eauto. intros;apply c_av;eapply F;eassumption.
+ - match goal with H:cr _ ?m _ |- _ =>
+   destruct (IHstep _ _ _ Eact R _ H) as (h & t & f & v & b & alt & -> & Rt & Rf & Rv & F) end.
+   exists h,t,f,v,b,alt;repeat split;eauto. intros;apply c_ac;eapply F;eassumption.
+Qed.
+Lemma closed_parts h m : closedC (plug h m) -> Forall closedV h /\ closedC m.
+Proof.
+ revert m;induction h as [|v h IH];cbn;intros m C;[split;[constructor|exact C]|].
+ destruct (IH _ C) as [F E]. assert (V:closedV v /\ closedC m).
+ { split;intro e;specialize (E e);cbn [subst_uc] in E;injection E;auto. }
+ split;[constructor;tauto|tauto].
+Qed.
+Lemma closed_client b : closedC (fresh b) -> closedV (UThunk (ULam b)).
+Proof. intros T e;specialize (T e);change (UApp (UForce (subst_uv e actual)) (subst_uv e (UThunk (ULam b)))=UApp (UForce actual) (UThunk (ULam b))) in T;congruence. Qed.

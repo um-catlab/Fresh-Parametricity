@@ -1,0 +1,195 @@
+--- a/UC.sig
++++ b/UC.sig
+@@ -22,3 +22,5 @@
+ UFix     : (bind uv in uc) -> uc
+ -- recursion unfolded at most n times (n = 0 loops): the approximants of UFix, for unwinding
+ UFixN    : nat -> (bind uv in uc) -> uc
++UCatch : (bind uv in uc) -> uc
++UAbort : uc -> uc
+--- a/Unwind.v
++++ b/Unwind.v
+@@ -5,7 +5,7 @@
+ 
+ From Stdlib Require Import List Lia.
+ Require Import Revive.gen.core Revive.gen.unscoped.
+-From Revive.FreshParam Require Export Realizers.
++From Revive.FreshParam Require Export ControlOps.
+ Import ListNotations.
+ 
+ Inductive apV (m : nat) : uv -> uv -> Prop :=
+@@ -23,6 +23,8 @@
+ | AC_RecProd V V' M M' : apV m V V' -> apC m M M' -> apC m (URecProd V M) (URecProd V' M')
+ | AC_Halt V V' : apV m V V' -> apC m (UHalt V) (UHalt V')
+ | AC_Err : apC m UErr UErr
++| AC_Catch M M' : apC m M M' -> apC m (UCatch M) (UCatch M')
++| AC_Abort M M' : apC m M M' -> apC m (UAbort M) (UAbort M')
+ | AC_Fix M M' : apC m M M' -> apC m (UFix M) (UFix M')
+ | AC_FixN j M M' : apC m M M' -> apC m (UFixN j M) (UFixN j M')
+ | AC_Approx j M M' : m <= j -> apC m M M' -> apC m (UFix M) (UFixN j M').
+@@ -179,9 +181,6 @@
+ (* ---------- Stacks and observations ---------- *)
+ 
+ (* a stack of arguments, applied innermost first *)
+-Fixpoint plug (k : list uv) (M : uc) : uc :=
+-  match k with [] => M | V :: k => plug k (UApp M V) end.
+-
+ Lemma ap_plug m k M M' : apC m M M' -> apC m (plug k M) (plug k M').
+ Proof.
+   revert M M'. induction k as [|V k IH]; intros M M' H; [exact H |].
+@@ -206,33 +205,81 @@
+ (* ---------- Unwinding ---------- *)
+ 
+ (* an outcome reached with fix is reached with some approximant fixₙ *)
+-Theorem unwind_fix k M O :
+-  obs O -> plug k (UFix M) ⇓ O -> exists n, plug k (UFixN n M) ⇓ O.
+-Proof.
+-  intros HO [H _]. destruct (usteps_nsteps _ _ H) as [L HL]. exists L.
+-  assert (HA : apC L (plug k (UFix M)) (plug k (UFixN L M)))
+-    by (apply ap_plug, AC_Approx; [lia | apply (proj2 (ap_refl L))]).
+-  destruct (ap_fwd_run _ _ _ HL _ HA) as [T' [Hr HT]].
+-  rewrite (ap_obs _ _ HO HT) in Hr. split; [exact Hr |].
+-  destruct HO as [-> | [-> | ->]]; constructor.
+-Qed.
+-
+-(* and an outcome reached with an approximant is reached with fix *)
+-Theorem unwind_fixN k n M O :
+-  obs O -> plug k (UFixN n M) ⇓ O -> plug k (UFix M) ⇓ O.
+-Proof.
+-  intros HO [H _].
+-  assert (HA : apC 0 (plug k (UFix M)) (plug k (UFixN n M)))
+-    by (apply ap_plug, AC_Approx; [lia | apply (proj2 (ap_refl 0))]).
+-  destruct (ap_bwd_run _ _ H _ HA) as [T [Hr HT]].
+-  rewrite (ap_obs_r _ _ HO HT) in Hr. split; [exact Hr |].
+-  destruct HO as [-> | [-> | ->]]; constructor.
++Definition apK b := Forall2 (apV b).
++Lemma apK_refl b k : apK b k k.
++Proof. induction k; constructor; auto; apply ap_refl. Qed.
++
++Lemma apK_ren b k k' : apK b k k' -> forall ξ,
++  apK b (map (ren_uv ξ) k) (map (ren_uv ξ) k').
++Proof. induction 1; intros ξ; cbn; [constructor|]. apply Forall2_cons; [apply (proj1 (ap_ren b)), H|apply IHForall2]. Qed.
++
++Lemma ap_plug2 b k k' : apK b k k' -> forall m m', apC b m m' -> apC b (plug k m) (plug k' m').
++Proof. induction 1; cbn; intros; auto; apply IHForall2; constructor; assumption. Qed.
++
++Lemma ap_escape b k k' : apK b k k' -> apV b (escape k) (escape k').
++Proof. intros H. do 3 constructor. apply ap_plug2; [apply apK_ren, H | do 2 constructor]. Qed.
++
++Lemma transfer_fwd k m n : transfer k m n -> forall b k' m',
++  apK b k k' -> apC b m m' -> exists n', transfer k' m' n' /\ apC b n n'.
++Proof.
++  induction 1; intros b k' m' K A; inversion A; subst.
++  - eexists. split; [apply take_stack|]. apply ap_plug2; [assumption|]. apply ap_usubst1; [assumption|apply ap_escape, K].
++  - eexists. split; [apply discard_stack|assumption].
++  - destruct (IHtransfer b (V'::k') M' ltac:(constructor; assumption) H2) as (n' & E & An).
++    eexists. split; [apply under_app, E|assumption].
++Qed.
++
++Lemma transfer_bwd k' m' n' : transfer k' m' n' -> forall b k m,
++  apK b k k' -> apC b m m' -> exists n, transfer k m n /\ apC b n n'.
++Proof.
++  induction 1; intros b k' m' K A; inversion A; subst.
++  - eexists. split; [apply take_stack|]. apply ap_plug2; [assumption|]. apply ap_usubst1; [assumption|apply ap_escape, K].
++  - eexists. split; [apply discard_stack|assumption].
++  - destruct (IHtransfer b (V::k') M ltac:(constructor; assumption) H3) as (n' & E & An).
++    eexists. split; [apply under_app, E|assumption].
++Qed.
++
++Lemma execution_fwd L m t : execution L m t -> forall m', apC L m m' ->
++  exists t', outcome m' t' /\ apC 0 t t'.
++Proof.
++  induction 1; intros m0 A.
++  - exists m0. split; [|assumption]. exists 0. constructor. inversion H; subst; inversion A; constructor.
++  - destruct (ap_fwd _ _ H _ _ A) as (n' & E & B).
++    destruct (IHexecution _ B) as (t' & [s F] & AT). exists t'; split; [exists (S s); eapply pure; eassumption|assumption].
++  - destruct (transfer_fwd _ _ _ H _ [] _ ltac:(constructor) A) as (n' & E & B).
++    destruct (IHexecution _ (proj2 (ap_mono _) _ _ B n ltac:(lia))) as (t' & [s F] & AT).
++    exists t'; split; [exists (S s); eapply jump; eassumption|assumption].
++Qed.
++
++Lemma execution_bwd L m' t' : execution L m' t' -> forall m, apC 0 m m' ->
++  exists t, outcome m t /\ apC 0 t t'.
++Proof.
++  induction 1; intros m0 A.
++  - exists m0. split; [|assumption]. exists 0. constructor. inversion H; subst; inversion A; constructor.
++  - destruct (ap_bwd _ _ H _ A) as (n' & [E| ->] & B).
++    + destruct (IHexecution _ B) as (t & [s F] & AT). exists t; split; [exists (S s); eapply pure; eassumption|assumption].
++    + apply IHexecution, B.
++  - destruct (transfer_bwd _ _ _ H 0 [] _ ltac:(constructor) A) as (n' & E & B).
++    destruct (IHexecution _ B) as (t & [s F] & AT). exists t; split; [exists (S s); eapply jump; eassumption|assumption].
++Qed.
++
++Theorem unwind_fix k m o : obs o -> outcome (plug k (UFix m)) o -> exists n, outcome (plug k (UFixN n m)) o.
++Proof.
++  intros O [n E]. exists n. destruct (execution_fwd _ _ _ E (plug k (UFixN n m))
++    ltac:(apply ap_plug,AC_Approx; [lia|apply ap_refl])) as (t & F & A).
++  rewrite (ap_obs _ _ O A) in F. exact F.
++Qed.
++Theorem unwind_fixN k n m o : obs o -> outcome (plug k (UFixN n m)) o -> outcome (plug k (UFix m)) o.
++Proof.
++  intros O [l E]. destruct (execution_bwd _ _ _ E (plug k (UFix m))
++    ltac:(apply ap_plug,AC_Approx; [lia|apply ap_refl])) as (t & F & A).
++  rewrite (ap_obs_r _ _ O A) in F. exact F.
+ Qed.
+ 
+ (* ---------- ⊤⊤-closed relations satisfy fixpoint induction ---------- *)
+ 
+ (* same observable outcome *)
+-Definition obsEq (M M' : uc) : Prop := forall O, obs O -> (M ⇓ O <-> M' ⇓ O).
++Definition obsEq (M M' : uc) : Prop := forall O, obs O -> (outcome M O <-> outcome M' O).
+ 
+ (* stacks that S cannot tell apart, and computations no such stacks tell apart *)
+ Definition perp (S : uc -> uc -> Prop) (k k' : list uv) : Prop :=
+@@ -248,7 +295,7 @@
+ Proof. induction 1; [constructor | econstructor; [apply plug_step; eassumption | assumption]]. Qed.
+ 
+ Lemma obsEq_steps k M M' : M ⤳* M' -> obsEq (plug k M) (plug k M').
+-Proof. intros H O _. apply ueval_steps, plug_steps, H. Qed.
++Proof. intros H O _. apply pure_prefixes, plug_steps, H. Qed.
+ 
+ (* a computation that steps to itself never reaches an outcome *)
+ Lemma loop_aux N T : N ⤳* T -> uterm T -> forall M, M ⤳ M -> N = M -> False.
+@@ -270,11 +317,17 @@
+ Qed.
+ 
+ (* fix₀ loops, so any two fix₀ are related *)
++Lemma loop_div m : m ⤳ m -> udiv m.
++Proof.
++  intros S n H. revert S. induction H; intros S.
++  - eexists; exact S.
++  - pose proof (ustep_det _ _ _ H S) as E; subst. auto.
++Qed.
++
+ Lemma TT_fix0 S M M' : TTclosed S -> S (UFixN 0 M) (UFixN 0 M').
+ Proof.
+-  intros HS. apply HS. intros k k' _ O _. split; intros H; exfalso;
+-    [eapply (loop_no_eval (plug k (UFixN 0 M))) | eapply (loop_no_eval (plug k' (UFixN 0 M')))];
+-    try apply plug_step, US_Fix0; eassumption.
++  intros HS. apply HS. intros k k' _ O _. split; intros E; exfalso;
++    eapply no_divergent_outcome; [|exact E| |exact E]; apply loop_div, plug_step, US_Fix0.
+ Qed.
+ 
+ (* fixpoint induction: if the bodies send related thunks to related computations,
+--- a/TT.v
++++ b/TT.v
+@@ -166,7 +166,7 @@
+   intros H H' O _.
+   assert (E1 : plug k c ⤳* UErr) by (eapply usteps_trans; [apply plug_steps, ueval_usteps, H | apply plug_err]).
+   assert (E2 : plug k' c' ⤳* UErr) by (eapply usteps_trans; [apply plug_steps, ueval_usteps, H' | apply plug_err]).
+-  rewrite (ueval_steps _ _ O E1), (ueval_steps _ _ O E2). reflexivity.
++  rewrite (pure_prefixes _ _ E1 O), (pure_prefixes _ _ E2 O). reflexivity.
+ Qed.
+ 
+ Lemma TTr_expand P Q S M N M' N' : M ⤳* N -> M' ⤳* N' -> TTr P Q S N N' -> TTr P Q S M M'.
+@@ -190,9 +190,8 @@
+   closedR P Q S -> P (UFixN 0 M) (UFixN 0 M) -> Q (UFixN 0 M') (UFixN 0 M') -> S (UFixN 0 M) (UFixN 0 M').
+ Proof.
+   intros HC H1 H2. apply HC; [assumption | assumption |].
+-  intros k k' _ O _. split; intros H; exfalso;
+-    [eapply (loop_no_eval (plug k (UFixN 0 M))) | eapply (loop_no_eval (plug k' (UFixN 0 M')))];
+-    try apply plug_step, US_Fix0; eassumption.
++  intros k k' _ O _. split; intros E; exfalso;
++    eapply no_divergent_outcome; [|exact E| |exact E]; apply loop_div, plug_step, US_Fix0.
+ Qed.
+ 
+ (* fixpoints are the limit of their approximants *)

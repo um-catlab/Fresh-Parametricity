@@ -1,0 +1,60 @@
+(* Reading a public operation out of an observing dictionary computation.
+   An encoder is entered for every cast. The receiver can distinguish its
+   label on exactly the three commands which call it. *)
+From Stdlib Require Import List PeanoNat.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Encoding Reading TwinPackets TwinWire TwinHead TwinWorld Scripted ControlTyped Soundness.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Machine.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+
+Lemma recognize_birth op s h b o : term_obs o -> check (word op s) h (fresh b) o ->
+ exists q, op=create q.
+Proof.
+ intros O H;destruct op;try (eexists;reflexivity).
+ all: exfalso;eapply new_refuses_cast;[exact O|exact H].
+Qed.
+Lemma birth_reads ps h b o : term_obs o -> check (encode ps) h (fresh b) o ->
+ exists q tail,ps=create q::tail.
+Proof.
+ intros O H;destruct ps as [|i t];[exfalso;eapply new_refuses_end;eassumption|].
+ rewrite encode_cons in H;destruct (recognize_birth _ _ _ _ _ O H) as [q ->];eauto.
+Qed.
+
+Lemma recognize_send p z q h s to v y n o :
+ check (send_word q s) h (request to (Encoding.packet (value p z) v) y n) o -> q=p.
+Proof.
+ intro H;destruct (Nat.eq_dec p q) as [E|N];[symmetry;exact E|].
+ exfalso;eapply (cast_refuses_sender (environment (maker z)));[reflexivity|exact N|exact H].
+Qed.
+Lemma recognize_recv p z r w q j h s v y n o :
+ check (recv_word q j s) h (request (value r w) (Encoding.packet (value p z) v) y n) o -> q=p /\ j=r.
+Proof.
+ intro H;assert (E:q=p) by (eapply recognize_send;exact H);subst q.
+ split;[reflexivity|]. destruct (Nat.eq_dec r j) as [E|N];[symmetry;exact E|].
+ exfalso;eapply (cast_refuses_receiver (environment (maker z)) _ _ _ (environment (maker w)));[reflexivity|reflexivity|exact N|exact H].
+Qed.
+Lemma recognize_cast t fromz intoz op s h v y n o :
+ check (word op s) h
+ (request (value (Machine.receiver t) intoz) (Encoding.packet (value (Machine.sender t) fromz) v) y n) o ->
+ cast_labels t op.
+Proof.
+ intro H;destruct op;cbn [cast_labels].
+ - exfalso;eapply (cast_refuses_creation (environment (maker fromz)));[reflexivity|exact H].
+ - eapply recognize_recv;exact H.
+ - eapply recognize_recv;exact H.
+ - eapply recognize_send;exact H.
+ - eapply recognize_send;exact H.
+ - eapply recognize_recv;exact H.
+Qed.
+Lemma cast_reads t g to from ps h v y n o :
+ names g (Machine.receiver t) to -> names g (Machine.sender t) from ->
+ check (encode ps) h (request to (Encoding.packet from v) y n) o ->
+ exists op tail, ps=op::tail /\ cast_labels t op.
+Proof.
+ intros (_&w&_&->&_) (_&z&_&->&_) H;destruct ps as [|op tail].
+ - exfalso;eapply (cast_refuses_end (environment (maker z)));[reflexivity|exact H].
+ - rewrite encode_cons in H;exists op,tail;split;[reflexivity|eapply recognize_cast;exact H].
+Qed.
+Print Assumptions birth_reads.
+Print Assumptions cast_reads.

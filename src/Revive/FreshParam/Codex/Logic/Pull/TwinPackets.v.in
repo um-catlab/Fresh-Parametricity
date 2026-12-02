@@ -1,0 +1,115 @@
+(* A sealed payload runs its encoder first. Only its ordinary return invokes
+   the receiver. A push or take can therefore examine the sender independently
+   of the receiver. The remaining operations parse both physical labels. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import TwinMethods Encoding CompilerParameters Reading Protocol Scripted Dialogue ControlTyped Soundness PLRules Derived.
+Import ListNotations.
+
+Definition create_word p s := create_bits ++ wire p ++ s.
+Definition send_word p cmd := send_bits ++ wire p ++ cmd.
+Definition recv_word p r cmd := send_word p (false :: receive_bits ++ wire r ++ wire p ++ cmd).
+Definition client b := UThunk (ULam b).
+Definition accept to y n := UThunk (ULam (Encoding.body to (client y) (UThunk n))).
+
+Lemma enter_client h s b v o : check s h (call (client b) v) o <-> check s h (usubst1 b v) o.
+Proof.
+ unfold client,call;rewrite (checked_pure _ _ _ _ _ (US_App _ _ _ (US_Force _))),
+ (checked_pure _ _ _ _ _ (US_Beta _ _));reflexivity.
+Qed.
+Lemma unfurl h s E D to v y n o :
+ check s h (request to (packet (UPair E D) v) y n) o <->
+ check s h (UApp (call E v) (accept to y n)) o.
+Proof. apply pair_packet. Qed.
+Lemma expose h s E D j y n o :
+ check s h (call (accept (UPair E D) y n) (label j)) o <->
+ check s h (decode D (label j) (client y) (UThunk n)) o.
+Proof. apply extract_decoder. Qed.
+
+Lemma packet_new p h b s o : term_obs o ->
+ check (create_word p s) h (fresh b) o <->
+ check s h (usubst1 b (dict (frame p h (client b)) p blank_out blank_in)) o.
+Proof.
+ intro O;unfold create_word,fresh,local_generator,CompilerParameters.actual;rewrite create_call by exact O;apply enter_client.
+Qed.
+
+Lemma packet_return σ p so si h s to v y n o : σ 4=choice ->
+ check (send_word p (false::s)) h (request to (packet (dict σ p so si) v) y n) o <->
+ check s h (call (accept to y n) (label p)) o.
+Proof. intro C;unfold send_word,dict;rewrite unfurl;apply send_return,C. Qed.
+
+Lemma packet_decodes σ p so si τ r ro ri h s v y n o : σ 4=choice ->
+ check (send_word p (false::s)) h
+   (request (dict τ r ro ri) (packet (dict σ p so si) v) y n) o <->
+ check s h (decode (receiver τ r ro ri) (label p) (client y) (UThunk n)) o.
+Proof. intro C;rewrite packet_return by exact C;unfold dict;apply expose. Qed.
+
+Lemma packet_miss σ p so si τ r ro ri h s v y n o : σ 4=choice -> τ 4=choice ->
+ check (recv_word p r (false::s)) h
+   (request (dict τ r ro ri) (packet (dict σ p so si) v) y n) o <->
+ check s h n o.
+Proof. intros C D;unfold recv_word;rewrite packet_decodes by exact C;rewrite recv_misses by exact D;apply checked_pure,US_Force. Qed.
+
+Lemma packet_deliver σ p so si τ r ro w h s v y n o : σ 4=choice -> τ 4=choice ->
+ check (recv_word p r (true::false::s)) h
+   (request (dict τ r ro (represent w)) (packet (dict σ p so si) v) y n) o <->
+ check s h (usubst1 y w) o.
+Proof.
+ intros C D;unfold recv_word;rewrite packet_decodes by exact C;rewrite recv_delivers by exact D.
+ rewrite inbox_law;apply enter_client.
+Qed.
+
+Lemma packet_take σ p hk yk si h s to v y n o : σ 4=choice -> term_obs o ->
+ check (send_word p (true::false::s)) h
+   (request to (packet (dict σ p (take_after hk (client yk)) si) v) y n) o <->
+ check s hk (usubst1 yk v) o.
+Proof.
+ intros C O;unfold send_word,dict;rewrite unfurl,send_take by exact C;rewrite outbox_law by exact O;apply enter_client.
+Qed.
+
+Lemma packet_push birth hk b p so si h s q to v y n o : term_obs o ->
+ let σ:=frame birth hk (client b) in
+ check (send_word p (true::true::wire q++s)) h
+   (request to (packet (dict σ p so si) v) y n) o <->
+ check s hk (usubst1 b (dict σ q blank_out (represent v))) o.
+Proof.
+ intros O σ;unfold send_word,dict;rewrite unfurl,(send_pushes σ p so si v _ h hk (client b)) by (exact O || reflexivity).
+ apply enter_client.
+Qed.
+
+Lemma packet_pull σ p so si birth hk b r ro ri h s q v y n o : σ 4=choice -> term_obs o ->
+ let τ:=frame birth hk (client b) in
+ check (recv_word p r (true::true::wire q++s)) h
+   (request (dict τ r ro ri) (packet (dict σ p so si) v) y n) o <->
+ check s hk (usubst1 b (dict τ q (take_after h (client y)) blank_in)) o.
+Proof.
+ intros C O τ;unfold recv_word;rewrite packet_decodes by exact C.
+ rewrite (recv_pulls τ r ro ri p (client y) (UThunk n) h hk (client b)) by (exact O || reflexivity).
+ apply enter_client.
+Qed.
+
+Lemma new_refuses_cast h b s o : term_obs o -> ~check (send_bits++s) h (fresh b) o.
+Proof. apply create_refuses_cast. Qed.
+Lemma new_refuses_end h b o : term_obs o -> ~check [] h (fresh b) o.
+Proof. apply create_refuses_end. Qed.
+Lemma cast_refuses_creation σ p so si h s to v y n o : σ 4=choice ->
+ ~check (create_bits++s) h (request to (packet (dict σ p so si) v) y n) o.
+Proof. intro C;unfold dict;rewrite unfurl;apply send_refuses_create,C. Qed.
+Lemma cast_refuses_end σ p so si h to v y n o : σ 4=choice ->
+ ~check [] h (request to (packet (dict σ p so si) v) y n) o.
+Proof. intro C;unfold dict;rewrite unfurl;apply send_refuses_end,C. Qed.
+Lemma cast_refuses_sender σ p so si p' h s to v y n o : σ 4=choice -> p<>p' ->
+ ~check (send_word p' s) h (request to (packet (dict σ p so si) v) y n) o.
+Proof. intros C N;unfold send_word,dict;rewrite unfurl;apply send_refuses_label;assumption. Qed.
+Lemma cast_refuses_receiver σ p so si τ r ro ri r' h s v y n o : σ 4=choice -> τ 4=choice -> r<>r' ->
+ ~check (recv_word p r' s) h (request (dict τ r ro ri) (packet (dict σ p so si) v) y n) o.
+Proof. intros C D N;unfold recv_word;rewrite packet_decodes by exact C;apply recv_refuses_label;assumption. Qed.
+Lemma cast_refuses_empty_out σ p si h s to v y n o : σ 4=choice ->
+ ~check (send_word p (true::false::s)) h (request to (packet (dict σ p blank_out si) v) y n) o.
+Proof. intro C;unfold send_word,dict;rewrite unfurl,send_take by exact C;apply empty_out_denies. Qed.
+Lemma cast_refuses_empty_in σ p so si τ r ro h s v y n o : σ 4=choice -> τ 4=choice ->
+ ~check (recv_word p r (true::false::s)) h
+   (request (dict τ r ro blank_in) (packet (dict σ p so si) v) y n) o.
+Proof. intros C D;unfold recv_word;rewrite packet_decodes by exact C;rewrite recv_delivers by exact D;apply empty_in_denies. Qed.
+Print Assumptions packet_pull.
+Print Assumptions packet_take.

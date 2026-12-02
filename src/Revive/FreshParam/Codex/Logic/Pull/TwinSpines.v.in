@@ -1,0 +1,50 @@
+(* Strict application frames survive erasure except for type applications.
+   A suspended continuation remembers the translations of these frames. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import CompilerParameters Encoding Focus Scripted Derived Soundness ControlTyped Dialogue.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Machine.
+From Revive.FreshParam.Codex.Logic.Worlds Require Import CastDepth.
+Import ListNotations.
+
+Inductive spine (R:nat->uv->Prop) : stack -> list uv -> Prop :=
+| sp_nil : spine R [] []
+| sp_app x v s k : vr R x v -> spine R s k -> spine R (argument x::s) (v::k)
+| sp_val A s k : spine R s k -> spine R (value_instance A::s) k
+| sp_comp B s k : spine R s k -> spine R (comp_instance B::s) k.
+Lemma replug R s k : spine R s k -> forall m q, cr R m q -> cr R (execute s m) (plug k q).
+Proof. induction 1; cbn; intros; auto using c_app,c_av,c_ac. Qed.
+Lemma expand_spine R T s k : extension R T -> spine R s k -> spine T s k.
+Proof. intros G;pose proof (proj1 (grow R T G)) as V;induction 1;constructor;auto. Qed.
+Lemma unspine R s : Forall strict s -> forall m p, cr R (execute s m) p ->
+ exists k q, p=plug k q /\ spine R s k /\ cr R m q.
+Proof.
+ induction 1 as [|f s F Such IHForall];cbn;intros m p H.
+ - exists [],p;auto using sp_nil.
+ - destruct f;try contradiction; destruct (IHForall _ _ H) as (k&q&->&Sp&C);
+   cbn [perform] in C;inversion C;subst.
+   + eexists (_::k),_;split;[reflexivity|];auto using sp_app.
+   + exists k,q;auto using sp_val.
+   + exists k,q;auto using sp_comp.
+Qed.
+Lemma creation_parts R c p : Forall strict (before_new c) -> cr R (create_redex c) p ->
+ exists k b, p=plug k (fresh b) /\ spine R (before_new c) k /\ cr R (Machine.body c) b.
+Proof.
+ intros F H;destruct (unspine _ _ F _ _ H) as (k&q&->&Sp&C);inversion C;subst;eauto.
+Qed.
+Lemma inspection_parts R t p : Forall strict (before_cast t) -> cr R (cast_redex t) p ->
+ exists k to from x y no, p=plug k (request to (Encoding.packet from x) y no) /\
+ spine R (before_cast t) k /\ R (Machine.receiver t) to /\ R (Machine.sender t) from /\
+ vr R (payload t) x /\ cr R (success t) y /\ cr R (failure t) no.
+Proof.
+ intros F H;destruct (unspine _ _ F _ _ H) as (k&q&->&Sp&C);inversion C;subst.
+ repeat match goal with V:vr _ (VInj _ _) _ |- _ => inversion V;subst;clear V
+ | V:vr _ (VName _) _ |- _ => inversion V;subst;clear V end.
+ do 6 eexists;repeat split;eassumption.
+Qed.
+Lemma view_quiet m n : ordinary m n -> view m=quiet.
+Proof.
+ intros [H E];remember ([]:list vty) as L in H at 1;remember ([]:list vty) as K in H at 1.
+ induction H;cbn in *;try reflexivity;try discriminate;try (apply IHstep;assumption).
+ apply (f_equal (@length vty)) in HeqK;rewrite length_app in HeqK;cbn in HeqK;lia.
+Qed.

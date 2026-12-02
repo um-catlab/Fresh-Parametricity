@@ -1,0 +1,113 @@
+--- a/FPLLogic.v
++++ b/FPLLogic.v
+@@ -138,6 +138,9 @@
+ Definition lam2 (B B' : cty) (φ : ltm) : ltm := LLamV (TU B) (LLamV (TU B') φ).
+ 
+ (* ---------- Derivations ---------- *)
++
++From Revive.FreshParam Require Import Probe.
++Definition linear_probes := false.
+ 
+ Inductive fderiv : list vty -> list lty -> list ltm -> ltm -> Prop :=
+ | F_Hyp Γ Δ Φ φ :
+@@ -325,9 +328,11 @@
+     Γ ⨾ Δ ⨾ Φ ⊩F AdmU B (LLamV (TU B) (PAllTC φ))
+ | F_AdmUEq Γ Δ Φ B C M N :
+     TU B :: Γ ⊢Fc M : C -> TU B :: Γ ⊢Fc N : C ->
++    probe linear_probes 0 M = true -> probe linear_probes 0 N = true ->
+     Γ ⨾ Δ ⨾ Φ ⊩F AdmU B (LLamV (TU B) (PEqC C M N))
+ | F_AdmComp Γ Δ Φ B C Q K :
+     TU B :: Γ ⊢Fc K : C -> Γ ⨾ Δ ⨾ Φ ⊩F AdmU C Q ->
++    probe linear_probes 0 K = true ->
+     Γ ⨾ Δ ⨾ Φ ⊩F AdmU B (LLamV (TU B) (LAppV (lift_vl Q) (VThunk K)))
+ | F_AdmResp Γ Δ Φ B φ ψ :
+     Γ ⨾ Δ ⨾ Φ ⊩F AdmU B (LLamV (TU B) φ) ->
+@@ -364,6 +369,7 @@
+     Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (lam2 B B' (PAllTC φ))
+ | F_Adm2Comp Γ Δ Φ B B' C C' Q K K' :
+     TU B :: Γ ⊢Fc K : C -> TU B' :: Γ ⊢Fc K' : C' -> Γ ⨾ Δ ⨾ Φ ⊩F PAdm C C' Q ->
++    probe linear_probes 0 K = true -> probe linear_probes 0 K' = true ->
+     Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (lam2 B B' (appC (lift_vln 2 Q)
+         (ren_cm id id (scons 1 (fun n => 2 + n)) K) (ren_cm id id (scons 0 (fun n => 2 + n)) K')))
+ | F_Adm2DiagL Γ Δ Φ B B' Q :
+--- a/HAdm.v
++++ b/HAdm.v
+@@ -235,7 +235,7 @@
+   eapply F_eq; [apply F_Adm2Imp with (χ := app2 (Hv A (hV 2 ρ)) (var_vl 1) (var_vl 0)) | unfold Hr; nrm; hsubeqX].
+   match goal with |- ?G ⨾ _ ⨾ ?Q ⊩F _ => set (Γ2 := G); set (Φ2 := Q) end.
+   assert (Hk : forall x, nth_error Γ2 (2 + x) = nth_error Γ x) by reflexivity.
+-  eapply F_eq; [apply F_Adm2Comp with (C := hLC (hV 2 ρ) B) (C' := hRC (hV 2 ρ) B) (Q := Hr B (hV 2 ρ)) (K := App (Force (var_vl 0)) (var_vl 2)) (K' := App (Force (var_vl 0)) (var_vl 1))
++  eapply F_eq; [apply F_Adm2Comp with (C := hLC (hV 2 ρ) B) (C' := hRC (hV 2 ρ) B) (Q := Hr B (hV 2 ρ)) (K := App (Force (var_vl 0)) (var_vl 2)) (K' := App (Force (var_vl 0)) (var_vl 1)); try reflexivity
+                | unfold Hr; nrm; hsubeqX].
+   - eapply T_App; [constructor; constructor; reflexivity | constructor; cbn; rewrite ?rinstId'_vty; reflexivity].
+   - eapply T_App; [constructor; constructor; reflexivity | constructor; cbn; rewrite ?rinstId'_vty; reflexivity].
+@@ -521,7 +521,7 @@
+   match goal with |- ?G ⨾ ?D ⨾ ?Q ⊩F _ => set (Γ3 := G); set (Δ3 := D); set (Φ3 := Q) end.
+   eapply F_eq; [apply F_Adm2Comp with (C := hLC (hextV ρ) B) (C' := hRC (hextV ρ) B) (Q := Hr B (hextV ρ))
+                    (K := New (var_vty 1) (App (TAppV (Force (var_vl 1)) (var_vty 1)) (var_vl 0)))
+-                   (K' := New (var_vty 0) (App (TAppV (Force (var_vl 1)) (var_vty 0)) (var_vl 0)))
++                   (K' := New (var_vty 0) (App (TAppV (Force (var_vl 1)) (var_vty 0)) (var_vl 0))); try reflexivity
+                | hnrm2; hsubeqX].
+   - eapply newapp_typed; [reflexivity | tysolve].
+   - eapply newapp_typed; [reflexivity | tysolve].
+--- a/HAdm2.v
++++ b/HAdm2.v
+@@ -176,7 +176,7 @@
+   eapply F_eq; [apply F_Adm2Imp with (χ := CRelOK (var_cty 1) (var_cty 0) (var_ltm 2) (var_ltm 1) (var_ltm 0)) | hnrm3; hsubeqX].
+   match goal with |- ?G ⨾ ?D ⨾ ?Q ⊩F _ => set (Γ3 := G); set (Δ3 := D); set (Φ3 := Q) end.
+   eapply F_eq; [apply F_Adm2Comp with (C := hLC (hextC ρ) B) (C' := hRC (hextC ρ) B) (Q := Hr B (hextC ρ))
+-                   (K := TAppC (Force (var_vl 0)) (var_cty 1)) (K' := TAppC (Force (var_vl 0)) (var_cty 0))
++                   (K := TAppC (Force (var_vl 0)) (var_cty 1)) (K' := TAppC (Force (var_vl 0)) (var_cty 0)); try reflexivity
+                | hnrm3; hsubeqX].
+   - eapply tappc_typed; [reflexivity | tysolve2].
+   - eapply tappc_typed; [reflexivity | tysolve2].
+--- a/OblCond.v
++++ b/OblCond.v
+@@ -162,11 +162,12 @@
+ 
+ (* admissibility on thunks gives admissibility along any term *)
+ Lemma AdmO_comp Γ Δ Φ pv pc B C K :
++  Probe.probe linear_probes 0 K = true ->
+   TU C :: Γ ⊢Fc K : trC B ->
+   Γ ⨾ Δ ⨾ Φ ⊩F AdmU (trC B) (LLamV (TU (trC B)) (OC B pv pc (var_vl 0))) ->
+   Γ ⨾ Δ ⨾ Φ ⊩F AdmU C (LLamV (TU C) (OCm B pv pc K)).
+ Proof.
+-  intros HK H. eapply F_AdmResp; [eapply F_AdmComp; [exact HK | exact H] |].
++  intros strict HK H. eapply F_AdmResp; [eapply F_AdmComp; [exact HK | exact H | exact strict] |].
+   assert (EL : lift_vl (LLamV (TU (trC B)) (OC B pv pc (var_vl 0))) = LLamV (TU (trC B)) (OC B pv pc (var_vl 0))).
+   { unfold lift_vl. cbn [ren_ltm]. rewrite rinstId'_vty. ups. rewrite OC_ren_x. reflexivity. }
+   rewrite EL. apply F_iff_conv, beta_OC.
+@@ -178,7 +179,7 @@
+   induction B as [X | | A B IH | B IH | B IH]; intros Γ Δ Φ pv pc [Hp Hc].
+   - cbn [OC]. destruct (pc X) as [i|] eqn:Ei; [| apply F_AdmTrue].
+     eapply F_AdmResp.
+-    + apply F_AdmComp with (C := var_cty X) (K := Force (var_vl 0)); [constructor; constructor; reflexivity |].
++    + apply F_AdmComp with (C := var_cty X) (K := Force (var_vl 0)); [constructor; constructor; reflexivity | |reflexivity].
+       eapply F_AndE2; [apply F_Hyp, (Hc _ _ Ei) | apply FL_AdmU, (proj2 Hp _ _ Ei)].
+     + cbn. apply F_AndI; apply F_ImpI.
+       * eapply F_Subst with (φ := LAppV (var_ltm i) (var_vl 0)); [| apply F_EtaU; constructor; reflexivity | apply F_hyp0].
+@@ -190,7 +191,7 @@
+   - cbn [OC]. apply F_AdmAllV. cbn [ren_ltm]. rewrite OV_ren_x, OC_ren_x.
+     replace (OV A pv pc (ren_vl id id swap01 (var_vl 0))) with (lift_vl (OV A pv pc (var_vl 0)))
+       by (rewrite OV_lift_vl; reflexivity).
+-    apply F_AdmImp. cbn [ren_vl]. eapply AdmO_comp.
++    apply F_AdmImp. cbn [ren_vl]. eapply AdmO_comp; try reflexivity.
+     + apply FTc_swap. eapply T_App; [constructor; constructor; reflexivity | constructor; reflexivity].
+     + apply IH. apply pokF_vl. split; assumption.
+   - cbn [OC]. apply F_AdmAllTV, F_AdmAllL, F_AdmAllV. rewrite ren_PAnd.
+@@ -198,12 +199,12 @@
+     assert (TG := oGiven_typed _ _ _ HM). assert (TF := oFresh_typed _ _ _ HM).
+     cbn [shiftV map] in TG, TF.
+     apply F_AdmAnd.
+-    + rewrite OC_ren_x. cbn [ren_vl]. eapply AdmO_comp; [apply FTc_swap, TG |].
++    + rewrite OC_ren_x. cbn [ren_vl]. eapply AdmO_comp; [reflexivity | apply FTc_swap, TG |].
+       apply IH. apply pokF_upV. split; assumption.
+     + unfold PEqC. cbn [ren_ltm ren_vl ren_vty]. rewrite rinstId'_cty.
+-      apply F_AdmUEq; apply FTc_swap; assumption.
++      apply F_AdmUEq; first [reflexivity | apply FTc_swap; assumption].
+   - cbn [OC]. apply F_AdmAllTC, F_AdmAllL. rewrite <- (lift_vl_CondC 0 0).
+-    apply F_AdmImp. eapply AdmO_comp.
++    apply F_AdmImp. eapply AdmO_comp; try reflexivity.
+     + rewrite <- (cinst_ren_up (trC B)). constructor; [exact I | constructor; constructor; reflexivity].
+     + apply IH. apply pokF_upC. split; assumption.
+ Qed.

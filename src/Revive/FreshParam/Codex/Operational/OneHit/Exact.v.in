@@ -1,0 +1,71 @@
+(* A zero-opening run and a positive-opening run are disjoint. The same PL
+   model recognizes zero-opening runs by sending only ordinary allocations.
+   Hence early success in the reflection theorem cannot erase a match from
+   a pair of PL-provably equal programs. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding Focus Routes Realization Search Reflection Emission CaseTypes RawTerms TypedInterface LiteralTransfer PLRules Derived Soundness CtxEquiv OblTests ControlTyped Scripted.
+Import ListNotations.
+
+Definition ordinary_names (_:nat) v := v=row0.
+Lemma regular_names : stable ordinary_names.
+Proof. intros i v ->;apply fixed_ignored. Qed.
+Lemma regular_discipline : disciplined ordinary_names.
+Proof. intros i v ->;constructor. Qed.
+Lemma plain_script m o : FPL ∣ [] ∣ [] ⊢c m:TObs ->
+ (clean_out [] m o <-> exists k, observes (zeroes k) (emitC m) (ans o)).
+Proof.
+ intro T. assert (S:cr ordinary_names m (emitC m)) by
+  (eapply (proj2 (grow empty ordinary_names ltac:(intros i v [])));exact (proj2 emits _ _ _ _ T eq_refl)).
+ split.
+ - intros (k & J & P). destruct (traverse _ _ _ _ _ P _ regular_names ltac:(intros;reflexivity) _ S) as (q & Q & O).
+   exists k;rewrite <-(app_nil_r (zeroes k)),O. rewrite (end_shape _ _ _ Q);apply end_reached.
+ - intros (k & O);rewrite <-(app_nil_r (zeroes k)) in O.
+   destruct (prefix_search k ordinary_names [] m _ [] o regular_names regular_discipline ltac:(intros;reflexivity) T S O)
+    as [F|(J & n & q & P & Q & F)];[exact F|]. eapply prefix_out;[exact P|].
+   eapply finished;[apply regular_names|apply regular_discipline|eapply type_clean;[exact P|exact T]|exact Q|exact F].
+Qed.
+
+Lemma final_static L o J n : ~OpSem.step L (term o) J n.
+Proof. destruct o;intros H;inversion H. Qed.
+Lemma next_clean k L m J t : clean k L m J t -> forall K n o, t=term o -> OpSem.step L m K n ->
+ (view m=quiet \/ view m=alloc) /\ exists k',clean k' K n J t.
+Proof.
+ destruct 1;intros New u o End St.
+ - subst;exfalso;eapply final_static,St.
+ - destruct (step_det _ _ _ _ H _ _ St) as [<- <-];split;[auto|eexists;eassumption].
+ - destruct (step_det _ _ _ _ H _ _ St) as [<- <-];split;[auto|eexists;eassumption].
+Qed.
+Lemma terminal_prefix a L m J u : clean a L m J u -> forall k K o,
+ clean k L m K (term o) -> exists c, clean c J u K (term o).
+Proof.
+ induction 1;intros k0 D o Run;[eauto| |];
+ destruct (next_clean _ _ _ _ _ Run _ _ _ eq_refl H) as [_ [k1 R]];eauto.
+Qed.
+Lemma disjoint L m o o' : first_hit L m o -> ~ clean_out L m o'.
+Proof.
+ intros (a & J & u & K & n & i & x & b & F & P & H & V & Q) (k & K' & R).
+ destruct (terminal_prefix _ _ _ _ _ P _ _ _ R) as [c T].
+ destruct (next_clean _ _ _ _ _ T _ _ _ eq_refl H) as [[A|A] _];congruence.
+Qed.
+Lemma exact_opening m n o : FPL ∣ [] ∣ [] ⊢c m:TObs -> FPL ∣ [] ∣ [] ⊢c n:TObs ->
+ (forall s,observes s (emitC m) (ans o) <-> observes s (emitC n) (ans o)) ->
+ (first_hit [] m o <-> first_hit [] n o).
+Proof.
+ intros T U X. assert (Z:clean_out [] m o <-> clean_out [] n o).
+ { rewrite (plain_script _ _ T),(plain_script _ _ U);split;intros [k E];exists k;apply X,E. }
+ split;intro H.
+ - destruct (single_opening_test _ _ _ T U ltac:(intro s;apply X) H) as [F|F];[exfalso;eapply disjoint;[exact H|apply Z,F]|exact F].
+ - destruct (single_opening_test _ _ _ U T ltac:(intro s;apply X) H) as [F|F];[exfalso;eapply disjoint;[exact H|apply Z,F]|exact F].
+Qed.
+Theorem literal_exact_opening G B m n :
+ Forall (fun A=>plV A=true) G -> plC B=true -> G ⊢PLc m:B -> G ⊢PLc n:B ->
+ G ⨾ [] ⨾ [] ⊩ PEqC B m n -> forall C,ctx_typed FPL C G B -> forall o,
+ first_hit [] (cplug C m) o <-> first_hit [] (cplug C n) o.
+Proof.
+ intros HG HB M N D C T o;apply exact_opening.
+ - exact (proj1 (plug_typed _ _ _ _ (proj2 uplift _ _ _ _ M)) _ _ _ T).
+ - exact (proj1 (plug_typed _ _ _ _ (proj2 uplift _ _ _ _ N)) _ _ _ T).
+ - intro s;apply (same_scripts _ _ (proj1 (contexts _ _ _ _ (source_pair _ _ _ _ HG HB M N D)) C _ _ T)).
+Qed.
+Print Assumptions literal_exact_opening.

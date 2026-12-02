@@ -1,0 +1,209 @@
+(* Computation laws of Twin's six commands at arbitrary result stacks.
+   A pushed value is held at X; a pulled continuation is applied at X.
+   Both jumps return to stacks captured within their own allocator. *)
+From Stdlib Require Import List PeanoNat Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Twin Reading Methods Protocol Scripted ControlTyped Soundness PLRules Derived.
+Import ListNotations.
+Tactic Notation "on_left" constr(stmt) := lazymatch goal with |- _ <-> ?rhs => change (stmt <-> rhs) end.
+Definition frame birth k client := scons (label birth) (scons (escape k) (scons client effects)).
+Definition recur σ := UThunk (cmd_at σ Twin.invoke).
+Definition activation σ p out inbox := scons inbox (scons out (scons (label p) (scons (recur σ) σ))).
+Definition sender σ p out inbox := val_at (activation σ p out inbox) Twin.transmit.
+Definition receiver σ p out inbox := val_at (activation σ p out inbox) Twin.receive.
+Definition dict σ p out inbox := UPair (sender σ p out inbox) (receiver σ p out inbox).
+Definition enter σ p out inbox := UApp (UApp (UApp (cmd_at σ Twin.invoke) (label p)) out) inbox.
+Definition blank_out := erv Twin.empty_out.
+Definition blank_in := erv Twin.empty_in.
+Definition represent x := UThunk (ULam (call (var_uv 0) (ren_uv shift x))).
+Definition take_after k yes := UThunk (ULam (call (ren_uv shift (escape k))
+  (UThunk (call (ren_uv shift yes) (var_uv 0))))).
+Definition install k client p := call client (dict (frame p k client) p blank_out blank_in).
+Lemma entering σ p out inbox k s o : check s k (enter σ p out inbox) o <->
+ check s k (call (σ 2) (dict σ p out inbox)) o.
+Proof.
+ on_left (check s (label p::out::inbox::k) (cmd_at σ Twin.invoke) o).
+ unfold Twin.invoke at 1;rewrite next_fix.
+ on_left (check s (out::inbox::k) (UApp (cmd_at (scons (recur σ) σ)
+ (Lam guard (Lam Twin.outbox (Lam Twin.inbox (App (force_at 6) (VPair Twin.transmit Twin.receive)))))) (label p)) o).
+ rewrite app_lam.
+ on_left (check s (inbox::k) (UApp (cmd_at (scons (label p) (scons (recur σ) σ))
+ (Lam Twin.outbox (Lam Twin.inbox (App (force_at 6) (VPair Twin.transmit Twin.receive))))) out) o).
+ rewrite app_lam.
+ on_left (check s k (UApp (cmd_at (scons out (scons (label p) (scons (recur σ) σ)))
+ (Lam Twin.inbox (App (force_at 6) (VPair Twin.transmit Twin.receive)))) inbox) o).
+ rewrite app_lam;reflexivity.
+Qed.
+Definition ucps κ n := UApp n κ.
+Definition send_env σ p out inbox x kont := scons kont (scons x (activation σ p out inbox)).
+Definition recv_env σ p out inbox src yes no := scons no (scons yes (scons (label src) (activation σ p out inbox))).
+Definition decode f v yes no := UApp (UApp (call f v) yes) no.
+Lemma before_send σ p out inbox x kont k s o :
+ check s k (UApp (call (sender σ p out inbox) x) kont) o <->
+ check s k (cmd_at (send_env σ p out inbox x kont) Twin.send_body) o.
+Proof.
+ unfold sender. on_left (check s (kont::k) (Reading.invoke (val_at (activation σ p out inbox)
+  (VThunk (Lam X (TLamC (Lam (TU (TArr guard Q)) Twin.send_body))))) x) o).
+ rewrite force_lam. on_left (check s k (UApp (cmd_at (scons x (activation σ p out inbox)) (Lam (TU (TArr guard Q)) Twin.send_body)) kont) o).
+ apply app_lam.
+Qed.
+Lemma before_recv σ p out inbox j yes no k s o :
+ check s k (decode (receiver σ p out inbox) (label j) yes no) o <->
+ check s k (cmd_at (recv_env σ p out inbox j yes no) Twin.recv_body) o.
+Proof.
+ unfold receiver. on_left (check s (yes::no::k) (Reading.invoke (val_at (activation σ p out inbox)
+  (VThunk (Lam guard (TLamC (Lam (TU (TArr X Q)) (Lam (TU Q) Twin.recv_body)))))) (label j)) o).
+ rewrite force_lam. on_left (check s (no::k) (UApp (cmd_at (scons (label j) (activation σ p out inbox))
+  (Lam (TU (TArr X Q)) (Lam (TU Q) Twin.recv_body))) yes) o).
+ rewrite app_lam. on_left (check s k (UApp (cmd_at (scons yes (scons (label j) (activation σ p out inbox)))
+ (Lam (TU Q) Twin.recv_body)) no) o).
+ apply app_lam.
+Qed.
+Definition create_env k c := scons (escape k) (scons c effects).
+Lemma before_create client k s o : term_obs o ->
+ check s k (call Twin.actual client) o <-> check s k (cmd_at (create_env k client) Twin.boot) o.
+Proof.
+ intro O. unfold Twin.actual,Twin.allocator.
+ on_left (check s k (Reading.invoke (val_at effects (VThunk (Lam (TU (TArr (Dispatcher.dictionary X guard) Q)) Twin.capture_start))) client) o).
+ rewrite force_lam. on_left (check s k (call control (UThunk (cmd_at (scons client effects) (Lam (escapeTy Q) Twin.boot)))) o).
+ rewrite observe_control by exact O. apply app_lam.
+Qed.
+Lemma create_call p client k s o : term_obs o ->
+ check (create_bits++wire p++s) k (call Twin.actual client) o <-> check s k (install k client p) o.
+Proof.
+ intro O;rewrite before_create by assumption. unfold Twin.boot;rewrite checked_prefix by reflexivity.
+ on_left (check (wire p++s) k (ubind (val_at (create_env k client) (VThunk (Lam guard Twin.first))) (cmd_at (create_env k client) (scan 3))) o).
+ rewrite scan_label by reflexivity. rewrite force_lam. apply entering.
+Qed.
+Lemma stored_value σ j : val_at σ (VThunk (ret X (var_vl j))) = represent (σ j).
+Proof. reflexivity. Qed.
+Lemma pending_value σ k yes : σ 0=escape k -> σ 3=yes ->
+ val_at σ Twin.pending=take_after k yes.
+Proof.
+ intros E F. unfold val_at,Twin.pending, take_after,call,Reading.invoke.
+ cbn [erv erc force_at subst_uv subst_uc up_uv_uv];unfold up_uv_uv,funcomp;cbn [scons];now rewrite E,F.
+Qed.
+Lemma inbox_law x yes k s o : check s k (UApp (UForce (represent x)) yes) o <-> check s k (call yes x) o.
+Proof.
+ unfold represent. rewrite (checked_pure _ _ _ _ _ (US_App _ _ _ (US_Force _))).
+ rewrite (checked_pure _ _ _ _ _ (US_Beta _ _)).
+ unfold usubst1;cbn. rewrite renSubst_uv.
+ match goal with |- context[subst_uv ?f x] => replace (subst_uv f x) with x by (symmetry;apply idSubst_uv;reflexivity) end;reflexivity.
+Qed.
+Lemma outbox_law to yes x k s o : term_obs o ->
+ check s k (call (take_after to yes) x) o <-> check s to (call yes x) o.
+Proof.
+ intro O;unfold take_after at 1. unfold call at 1;unfold Reading.invoke at 1.
+ rewrite (checked_pure _ _ _ _ _ (US_App _ _ _ (US_Force _))).
+ rewrite (checked_pure _ _ _ _ _ (US_Beta _ _)).
+ unfold usubst1,call,Reading.invoke;cbn [subst_uc subst_uv scons];rewrite !renSubst_uv.
+ repeat match goal with |- context[subst_uv ?f ?v] =>
+  replace (subst_uv f v) with v by (symmetry;apply idSubst_uv;reflexivity) end.
+ apply observe_escape,O.
+Qed.
+Lemma send_header σ p out inbox x kont k s o : σ 4=choice ->
+ check (send_bits++wire p++s) k (UApp (call (sender σ p out inbox) x) kont) o <->
+ check s k (cmd_at (send_env σ p out inbox x kont) send_tail) o.
+Proof. intro E;rewrite before_send;unfold Twin.send_body;rewrite checked_prefix by exact E;apply matching;reflexivity. Qed.
+Lemma recv_header σ p out inbox j yes no k s o : σ 4=choice ->
+ check (receive_bits++wire p++wire j++s) k (decode (receiver σ p out inbox) (label j) yes no) o <->
+ check s k (cmd_at (recv_env σ p out inbox j yes no) recv_tail) o.
+Proof. intro E;rewrite before_recv;unfold Twin.recv_body;rewrite checked_prefix by exact E;rewrite (matching _ _ p),(matching _ _ j) by reflexivity;reflexivity. Qed.
+Lemma send_return σ p out inbox x kont k s o : σ 4=choice ->
+ check (send_bits++wire p++false::s) k (UApp (call (sender σ p out inbox) x) kont) o <->
+ check s k (call kont (label p)) o.
+Proof. intros E;rewrite send_header by exact E;unfold send_tail;rewrite test_choice by exact E;reflexivity. Qed.
+Lemma send_take σ p out inbox x kont k s o : σ 4=choice ->
+ check (send_bits++wire p++true::false::s) k (UApp (call (sender σ p out inbox) x) kont) o <->
+ check s k (call out x) o.
+Proof. intros E;rewrite send_header by exact E;unfold send_tail;rewrite test_choice by exact E;cbn [select hd advance tl].
+ rewrite test_choice by exact E;reflexivity. Qed.
+Definition resume_creator σ p out inbox := UApp (UApp (call (recur σ) (label p)) out) inbox.
+Lemma wake σ p out inbox k s o : check s k (resume_creator σ p out inbox) o <->
+ check s k (call (σ 2) (dict σ p out inbox)) o.
+Proof.
+ eapply iff_trans;[|eapply entering]. apply checked_pure,US_App,US_App,US_App,US_Force.
+Qed.
+Lemma send_pushes σ p out inbox x kont k to client s o q :
+ σ 4=choice -> σ 1=escape to -> σ 2=client -> term_obs o ->
+ check (send_bits++wire p++true::true::wire q++s) k (UApp (call (sender σ p out inbox) x) kont) o <->
+ check s to (call client (dict σ q blank_out (represent x))) o.
+Proof.
+ intros C L K O;rewrite send_header by exact C;unfold send_tail;rewrite test_choice by exact C;cbn [advance tl select hd].
+ rewrite test_choice by exact C;cbn [advance tl select hd]. unfold send_push.
+ set (ρ:=send_env σ p out inbox x kont).
+ set (b:=App (TAppC (force_at 8) Q) (VThunk (App (App (App (force_at 6) (var_vl 0)) empty_out) (VThunk (ret X (var_vl 2)))))).
+ on_left (check (wire q++s) k (ubind (val_at ρ (VThunk (Lam guard b))) (cmd_at ρ (scan 10))) o).
+ rewrite scan_label by exact C. rewrite force_lam.
+ on_left (check s k (call (σ 1) (UThunk (resume_creator σ q blank_out (represent x)))) o).
+ rewrite L,observe_escape by exact O. rewrite wake,K;reflexivity.
+Qed.
+Lemma recv_misses σ p out inbox j yes no k s o : σ 4=choice ->
+ check (receive_bits++wire p++wire j++false::s) k (decode (receiver σ p out inbox) (label j) yes no) o <->
+ check s k (UForce no) o.
+Proof. intro E;rewrite recv_header by exact E;unfold recv_tail;rewrite test_choice by exact E;reflexivity. Qed.
+Lemma recv_delivers σ p out inbox j yes no k s o : σ 4=choice ->
+ check (receive_bits++wire p++wire j++true::false::s) k (decode (receiver σ p out inbox) (label j) yes no) o <->
+ check s k (UApp (UForce inbox) yes) o.
+Proof. intros E;rewrite recv_header by exact E;unfold recv_tail;rewrite test_choice by exact E;cbn [advance tl select hd].
+ rewrite test_choice by exact E;reflexivity. Qed.
+Lemma recv_pulls σ p out inbox j yes no k to client s o q :
+ σ 4=choice -> σ 3=control -> σ 1=escape to -> σ 2=client -> term_obs o ->
+ check (receive_bits++wire p++wire j++true::true::wire q++s) k (decode (receiver σ p out inbox) (label j) yes no) o <->
+ check s to (call client (dict σ q (take_after k yes) blank_in)) o.
+Proof.
+ intros C Cc L K O;rewrite recv_header by exact C;unfold recv_tail;rewrite test_choice by exact C;cbn [advance tl select hd].
+ rewrite test_choice by exact C;cbn [advance tl select hd]. unfold recv_pull.
+ set (ρ:=recv_env σ p out inbox j yes no).
+ set (b:=App (TAppC (force_at 11) Q) (VThunk (Lam (escapeTy Q) reenter))).
+ on_left (check (wire q++s) k (ubind (val_at ρ (VThunk (Lam guard b))) (cmd_at ρ (scan 11))) o).
+ rewrite scan_label by exact C. rewrite force_lam.
+ on_left (check s k (call (σ 3) (UThunk (cmd_at (scons (label q) ρ) (Lam (escapeTy Q) reenter)))) o).
+ rewrite Cc,observe_control by exact O. rewrite app_lam.
+ set (ρ':=scons (escape k) (scons (label q) ρ)).
+ on_left (check s k (call (σ 1) (UThunk (resume_creator σ q (val_at ρ' pending) blank_in))) o).
+ rewrite (pending_value _ k yes) by reflexivity. rewrite L,observe_escape by exact O.
+ rewrite wake,K;reflexivity.
+Qed.
+Print Assumptions send_pushes.
+Print Assumptions recv_pulls.
+
+Lemma prefix_wrong σ i wants seen B m k s o : σ i=choice -> length wants=length seen ->
+ wants<>seen -> ~check (seen++s) k (cmd_at σ (prefix i wants B m)) o.
+Proof.
+ intros C. revert seen;induction wants as [|a l IH];intros [|b r] L N;cbn in L;try discriminate;try congruence.
+ destruct (Bool.bool_dec a b) as [->|D].
+ - destruct b;cbn [app prefix];rewrite test_choice by exact C;apply IH;congruence.
+ - destruct a,b;try congruence;cbn [app prefix];rewrite test_choice by exact C;apply delta_reject.
+Qed.
+Lemma create_refuses_cast client k s o : term_obs o ->
+ ~check (send_bits++s) k (call Twin.actual client) o.
+Proof. intro Ot;rewrite before_create by exact Ot;apply prefix_wrong;reflexivity || discriminate. Qed.
+Lemma create_refuses_end client k o : term_obs o -> ~check [] k (call Twin.actual client) o.
+Proof. intro Ot;rewrite before_create by exact Ot;apply rejects_end;reflexivity. Qed.
+Lemma send_refuses_create σ p out inbox v kont k s o : σ 4=choice ->
+ ~check (create_bits++s) k (UApp (call (sender σ p out inbox) v) kont) o.
+Proof. intro C;rewrite before_send;apply prefix_wrong;exact C || reflexivity || discriminate. Qed.
+Lemma send_refuses_end σ p out inbox v kont k o : σ 4=choice ->
+ ~check [] k (UApp (call (sender σ p out inbox) v) kont) o.
+Proof. intro C;rewrite before_send;apply rejects_end;exact C. Qed.
+Lemma send_refuses_label σ p out inbox v kont j k s o : σ 4=choice -> p<>j ->
+ ~check (send_bits++wire j++s) k (UApp (call (sender σ p out inbox) v) kont) o.
+Proof. intros C N;rewrite before_send;unfold Twin.send_body;rewrite checked_prefix by exact C.
+ apply (Methods.mismatch _ _ p j);[reflexivity|exact N]. Qed.
+Lemma recv_refuses_label σ p out inbox j yes no r k s o : σ 4=choice -> p<>r ->
+ ~check (receive_bits++wire r++s) k (decode (receiver σ p out inbox) (label j) yes no) o.
+Proof. intros C N;rewrite before_recv;unfold Twin.recv_body;rewrite checked_prefix by exact C.
+ apply (Methods.mismatch _ _ p r);[reflexivity|exact N]. Qed.
+Lemma empty_out_denies x k s o : ~check s k (call blank_out x) o.
+Proof.
+ intro E;change (check s k (UApp (UForce (UThunk (ULam delta))) x) o) in E.
+ rewrite (checked_pure _ _ _ _ _ (US_App _ _ _ (US_Force _))),
+ (checked_pure _ _ _ _ _ (US_Beta _ _)) in E. eapply delta_reject,E.
+Qed.
+Lemma empty_in_denies yes k s o : ~check s k (UApp (UForce blank_in) yes) o.
+Proof.
+ intro E;change (check s k (UApp (UForce (UThunk (ULam delta))) yes) o) in E.
+ rewrite (checked_pure _ _ _ _ _ (US_App _ _ _ (US_Force _))),
+ (checked_pure _ _ _ _ _ (US_Beta _ _)) in E. eapply delta_reject,E.
+Qed.

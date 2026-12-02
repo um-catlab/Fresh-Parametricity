@@ -1,0 +1,80 @@
+(* One observable algebraic operation, write a single event. Evaluation
+   counts emitted events and erases the number of internal beta steps. *)
+From Stdlib Require Import List Lia.
+From Revive.FreshParam Require Export Realizers.
+
+Inductive event : uc -> uc -> Prop :=
+| event_head m : event (UTick m) m
+| event_app m n v : event m n -> event (UApp m v) (UApp n v).
+
+Lemma event_pure_exclusive m n : event m n -> forall t, ~ m ⤳ t.
+Proof.
+  induction 1; intros t Hs; inversion Hs; subst;
+    first [eapply IHevent; eassumption | match goal with H : event (ULam _) _ |- _ => inversion H
+                                          | H : event UErr _ |- _ => inversion H end].
+Qed.
+Lemma event_det m n : event m n -> forall p, event m p -> n = p.
+Proof. induction 1; intros p He; inversion He; subst; auto. f_equal; auto. Qed.
+Lemma terminal_no_event t n : uterm t -> ~ event t n.
+Proof. intros H He; inversion H; subst; inversion He. Qed.
+
+Inductive execution : nat -> nat -> uc -> uc -> Prop :=
+| finished t : uterm t -> execution 0 0 t t
+| silent s c m n t : m ⤳ n -> execution s c n t -> execution (S s) c m t
+| wrote s c m n t : event m n -> execution s c n t -> execution (S s) (S c) m t.
+
+Definition outcome m (o : nat * uc) := exists s, execution s (fst o) m (snd o).
+Lemma execution_ends s c m t : execution s c m t -> uterm t.
+Proof. induction 1; assumption. Qed.
+
+Lemma silent_prefix m n : m ⤳ n -> forall o, outcome m o <-> outcome n o.
+Proof.
+  intros H [c t]. split.
+  - intros [s E]. inversion E; subst.
+    + exfalso. eapply uterm_no_step; eassumption.
+    + match goal with Ks : m ⤳ ?n2 |- _ => assert (n2=n) by (eapply ustep_det; [exact Ks|exact H]); subst n2 end.
+      eexists; eassumption.
+    + exfalso. eapply event_pure_exclusive; eassumption.
+  - intros [s E]. exists (S s). eapply silent; eassumption.
+Qed.
+Lemma silent_prefixes m n : m ⤳* n -> forall o, outcome m o <-> outcome n o.
+Proof. induction 1; intros; [reflexivity|rewrite (silent_prefix _ _ H); auto]. Qed.
+
+Lemma event_prefix m n : event m n -> forall c t, outcome m (S c,t) <-> outcome n (c,t).
+Proof.
+  intros H c t. split.
+  - intros [s E]. inversion E; subst.
+    + exfalso. eapply event_pure_exclusive; eassumption.
+    + match goal with Ke : event m ?n2 |- _ => assert (n2=n) by (eapply event_det; [exact Ke|exact H]); subst n2 end.
+      eexists; eassumption.
+  - intros [s E]. exists (S s). eapply wrote; eassumption.
+Qed.
+Lemma event_at_zero m n t : event m n -> ~ outcome m (0,t).
+Proof.
+  intros H [s E]. inversion E; subst.
+  - eapply terminal_no_event; eassumption.
+  - eapply event_pure_exclusive; eassumption.
+Qed.
+
+Lemma valid_result t : uterm t -> outcome t (0,t).
+Proof. intros HT. exists 0; constructor; exact HT. Qed.
+Lemma terminal_outcome t c o : uterm t -> outcome t (c,o) -> c=0 /\ o=t.
+Proof.
+  intros HT [s E]. inversion E; subst; [auto|exfalso; eapply uterm_no_step|exfalso; eapply terminal_no_event]; eassumption.
+Qed.
+Lemma no_divergent_outcome m o : udiv m -> ~ outcome m o.
+Proof.
+  intros Hd [s E]. revert Hd. induction E; intros Hd.
+  - apply (ueval_not_div t t); [split; [constructor|assumption]|assumption].
+  - apply IHE, (proj1 (udiv_step _ _ H)), Hd.
+  - destruct (Hd _ (USt_refl _)) as [n' Hs]. eapply event_pure_exclusive; eassumption.
+Qed.
+Lemma no_loop_outcome m o : m ⤳ m -> ~ outcome m o.
+Proof.
+  intros H [s E]. remember m as m' in E. revert m Heqm' H.
+  induction E; intros m0 -> Hloop.
+  - eapply uterm_no_step; eassumption.
+  - assert (En : n = m0) by (eapply ustep_det; [exact H|exact Hloop]); subst n.
+    eapply IHE; [reflexivity|assumption].
+  - eapply event_pure_exclusive; eassumption.
+Qed.

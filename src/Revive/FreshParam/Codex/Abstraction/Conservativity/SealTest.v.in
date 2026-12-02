@@ -1,0 +1,53 @@
+(* One certificate works for both answers. Allocate a Boolean key, seal b,
+   immediately open it with that key, and halt with the recovered bit.
+   The script records interactions; the returned bit comes from b. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import OblTests.
+From Revive.FreshParam.Codex.Nominal Require Import Replay.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands Link.
+From Revive.FreshParam.Codex.ScriptReplay Require TwinRealization.
+Import ListNotations.
+Definition boolean (b:bool) := if b then VTru else VFls.
+Definition answer (b:bool) := if b then yes else no.
+Definition opening b :=
+ RecOSum (var_vl 0) (VInj (var_vl 0) (boolean b)) (Halt (var_vl 0)) Err.
+Definition program_at b := New TBool (opening b).
+Definition alloc b := Creation 0 [] [] TBool (opening b).
+Definition inspect b p := Inspection 0 [TBool] [] p p (boolean b) (Halt (var_vl 0)) Err.
+Definition first := physical 0 0.
+Definition second := physical 0 1.
+Definition instructions := [create first; pull first first second; take second].
+Lemma valid : certified instructions.
+Proof.
+ unfold certified,instructions; eapply issue;[apply p_create|].
+ eapply issue;[eapply p_pull;left;reflexivity|].
+ eapply issue;[eapply p_take;[left;reflexivity|reflexivity]|constructor].
+Qed.
+Lemma typed b : FPL ∣ [] ∣ [] ⊢c program_at b:TObs.
+Proof.
+ apply T_New;[reflexivity|];unfold opening.
+ eapply T_RecOSum with (A:=TBool);[reflexivity|constructor;reflexivity| |apply T_Halt,T_Var;reflexivity|constructor;exact I].
+ eapply T_Inj with (A:=TBool);[reflexivity|constructor;reflexivity|destruct b;constructor].
+Qed.
+Lemma after_allocation b p : give (alloc b) p = cast_redex (inspect b p).
+Proof. destruct b;reflexivity. Qed.
+
+Lemma play_for b : exists z, plays (start (program_at b)) instructions z [] /\ program z=observation (answer b).
+Proof.
+ eexists;split.
+ - eapply (play _ _ _ (Some (create first))).
+   + apply (d_create [] (alloc b) first);constructor.
+   + rewrite after_allocation.
+     eapply (play _ _ _ (Some (pull first first second))).
+     * apply (d_pull _ (inspect b first) (alloc b) idle second);[constructor|left;reflexivity].
+     * rewrite after_allocation.
+       eapply (play _ _ _ (Some (take second))).
+       -- apply (d_take _ (inspect b second) (alloc b) (inspect b first));[constructor|left;reflexivity].
+       -- apply stop.
+ - destruct b;reflexivity.
+Qed.
+Lemma both_answers b : observes_commands (program_at b) instructions (answer b).
+Proof.
+ destruct (play_for b) as (z & P & E);eapply TwinRealization.realize;[apply typed|apply valid|exact P|exact E].
+Qed.
+Print Assumptions both_answers.

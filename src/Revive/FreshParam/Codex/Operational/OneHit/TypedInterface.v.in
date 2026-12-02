@@ -1,0 +1,63 @@
+(* Every operation of the target elaborates homomorphically into the PL
+   model. Its only ground resources are a choice script and typed control. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding Emission CaseTypes RawTerms PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+
+Lemma generator_inst X : vinst (FTy (kv (var_vty 0))) X=FTy (kv X).
+Proof. unfold vinst,FTy;cbn [subst_cty subst_vty];rewrite renSubst_vty,kv_sub,kv_ren;reflexivity. Qed.
+Lemma option_inst X B : cinst (TArr (TU (TArr (ren_vty id shift X) (var_cty 0))) (TArr (TU (var_cty 0)) (var_cty 0))) B =
+ TArr (TU (TArr X B)) (TArr (TU B) B).
+Proof. cbn;rewrite renSubst_vty;f_equal;f_equal;f_equal;apply idSubst_vty;reflexivity. Qed.
+
+Lemma run_producer G A B p q k l : rawC G p q (FTy A) -> rawC (A::G) k l B ->
+ rawC G (UApp p (UThunk (ULam k))) (UApp q (UThunk (ULam l))) B.
+Proof.
+ intros P K;eapply c_app;[|apply v_thunk,c_lam,K].
+ rewrite <-(FTy_inst A B);apply c_tappC,P.
+Qed.
+Lemma emit_new G X B p q : rawC (kv X::G) p q B -> rawC G (fresh p) (fresh q) B.
+Proof.
+ intro K;unfold fresh,local_generator,call;eapply run_producer;[|exact K].
+ rewrite <-(generator_inst X);apply c_tappV,c_force,closed_generator.
+Qed.
+Lemma emit_inj G X s t v w : rawV G s t (kv X) -> rawV G v w X ->
+ rawV G (packet s v) (packet t w) dynV.
+Proof.
+ intros S V;unfold packet;apply v_thunk;eapply c_recProd;[exact S|].
+ eapply c_app;[apply c_force,raw_var;reflexivity|]. apply raw_weaken with (G:=G);[reflexivity|exact V].
+Qed.
+Lemma emit_match G X B s t v w m n f h :
+ rawV G s t (kv X) -> rawV G v w dynV -> rawC (X::G) m n B -> rawC G f h B ->
+ rawC G (request s v m f) (request t w n h) B.
+Proof.
+ intros S V C D;unfold request,inspect,call; eapply run_producer;[apply c_force,V|].
+ unfold body;eapply c_recProd;[eapply (raw_weaken G);[reflexivity|exact S]|].
+ unfold call3,call2,call. eapply c_app;[|eapply (raw_weaken G);[reflexivity|apply v_thunk,D]].
+ eapply c_app;[|eapply (raw_weaken G);[reflexivity|apply v_thunk,c_lam,C]].
+ rewrite <-(option_inst X B);apply c_tappC.
+ eapply c_app with (A:=TBool);[apply c_force,raw_var;reflexivity|apply raw_var;reflexivity].
+Qed.
+
+Definition input G A x y := rawV (handleG G) (emitV x) (emitV y) (handleV A).
+Definition output G B m n := rawC (handleG G) (emitC m) (emitC n) (handleC B).
+Lemma input_var G i A : nth_error G i=Some A -> input G A (var_vl i) (var_vl i).
+Proof. intro E;apply raw_var;unfold handleG;now rewrite nth_error_map,E. Qed.
+Lemma self :
+ (forall S G x A, FPL ∣ S ∣ G ⊢v x:A -> S = [] -> input G A x x) /\
+ (forall S G m B, FPL ∣ S ∣ G ⊢c m:B -> S = [] -> output G B m m).
+Proof.
+ apply typed_ind;intros;subst;
+ repeat match goal with H : [] = [] -> _ |- _ => specialize (H eq_refl) end;
+ unfold input,output in *;cbn [emitV emitC handleV handleC handleG] in *;rewrite ?VG,?CG,?hvinst,?hcinst in *.
+ all: try solve [apply input_var;assumption|apply raw_true|apply raw_false|apply raw_err|eapply v_pair;eassumption|
+  apply v_thunk;assumption|eapply emit_inj;eassumption|apply c_force;assumption|apply c_lam;assumption|
+  eapply c_app;eassumption|apply c_tlamV;assumption|apply c_tappV;assumption|apply c_tlamC;assumption|
+  apply c_tappC;assumption|apply c_recB;assumption|eapply c_recProd;eassumption|apply c_halt;assumption|
+  apply c_fix;assumption|apply emit_new;assumption|eapply emit_match;eassumption].
+ all: try solve [destruct n;discriminate].
+ - apply c_tlamV,H;reflexivity.
+ - apply c_tlamC,H;reflexivity.
+ - eapply emit_new;eassumption.
+Qed.

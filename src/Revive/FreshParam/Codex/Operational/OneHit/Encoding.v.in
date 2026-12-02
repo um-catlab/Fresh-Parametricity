@@ -1,0 +1,160 @@
+(* Raw shape of an elaboration through a delayed encoder. Each case value
+   is an opaque encoder/decoder pair and no method runs until RecOSum.
+   Type applications erase, which contributes only well-founded stutters. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+
+Definition up2 v := ren_uv (fun n => S (S n)) v.
+Definition up3 v := ren_uv (fun n => S (S (S n))) v.
+Definition packet s x := UThunk (URecProd s (UApp (UForce (var_uv 1)) (up2 x))).
+Definition body s yes no := URecProd (ren_uv shift s)
+  (call3 (var_uv 0) (var_uv 2) (up3 yes) (up3 no)).
+Definition inspect s p yes no := call p (UThunk (ULam (body s yes no))).
+Definition request s p m n := inspect s p (UThunk (ULam m)) (UThunk n).
+Definition fresh n := local_generator (UThunk (ULam n)).
+
+Lemma pair_packet h s enc dec v k o : observes s (plug h (call (packet (UPair enc dec) v) k)) o <->
+ observes s (plug h (call2 enc v k)) o.
+Proof.
+ unfold packet,call,call2. rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _))).
+ rewrite (local_pure h _ _ (US_App _ _ _ (US_RecProd _ _ _))).
+ unfold usubst2,up2;cbn [subst_uc subst_uv scons]. rewrite renSubst_uv.
+ match goal with |- context [subst_uv ?f v] => replace (subst_uv f v) with v by (symmetry;apply idSubst_uv;reflexivity) end;reflexivity.
+Qed.
+Lemma extract_decoder h s enc dec v yes no o :
+ observes s (plug h (call (UThunk (ULam (body (UPair enc dec) yes no))) v)) o <->
+ observes s (plug h (call3 dec v yes no)) o.
+Proof.
+ unfold call. rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _))),
+ (local_pure h _ _ (US_Beta _ _)). unfold usubst1,body,call3,call2,call,up3.
+ cbn [subst_uc subst_uv ren_uv scons]. rewrite (local_pure h _ _ (US_RecProd _ _ _)).
+ unfold usubst2. cbn [subst_uc subst_uv scons]. rewrite !renSubst_uv, !substSubst_uv.
+ asimpl. replace (subst_uv _ yes) with yes by (symmetry; apply idSubst_uv;reflexivity). replace (subst_uv _ no) with no by (symmetry;apply idSubst_uv;reflexivity). reflexivity.
+Qed.
+Definition closedV v := forall σ, subst_uv σ v = v.
+Definition closedC m := forall σ, subst_uc σ m = m.
+Definition stable (R:nat -> uv -> Prop) := forall i v, R i v -> closedV v.
+Definition extension (R T:nat -> uv -> Prop) := forall i v, R i v -> T i v.
+Definition substV σ v := subst_uv σ v.
+
+Inductive vr (R:nat->uv->Prop) : vl -> uv -> Prop :=
+| v_var i : vr R (var_vl i) (var_uv i)
+| v_true : vr R VTru UTru
+| v_false : vr R VFls UFls
+| v_pair v p w q : vr R v p -> vr R w q -> vr R (VPair v w) (UPair p q)
+| v_thunk m n : cr R m n -> vr R (VThunk m) (UThunk n)
+| v_name i v : R i v -> vr R (VName i) v
+| v_inj s t v w : vr R s t -> vr R v w -> vr R (VInj s v) (packet t w)
+with cr (R:nat->uv->Prop) : cm -> uc -> Prop :=
+| c_force v w : vr R v w -> cr R (Force v) (UForce w)
+| c_lam X m n : cr R m n -> cr R (Lam X m) (ULam n)
+| c_app m n v w : cr R m n -> vr R v w -> cr R (App m v) (UApp n w)
+| c_tv m n : cr R m n -> cr R (TLamV m) n
+| c_av m n A : cr R m n -> cr R (TAppV m A) n
+| c_tc m n : cr R m n -> cr R (TLamC m) n
+| c_ac m n A : cr R m n -> cr R (TAppC m A) n
+| c_bool v w m n a b : vr R v w -> cr R m n -> cr R a b -> cr R (RecB v m a) (URecB w n b)
+| c_pair v w m n : vr R v w -> cr R m n -> cr R (RecProd v m) (URecProd w n)
+| c_fix B m n : cr R m n -> cr R (Fix B m) (UFix n)
+| c_halt v w : vr R v w -> cr R (Halt v) (UHalt w)
+| c_err : cr R Err UErr
+| c_new A m n : cr R m n -> cr R (New A m) (fresh n)
+| c_match a s v p m n b c : vr R a s -> vr R v p -> cr R m n -> cr R b c -> cr R (RecOSum a v m b) (request s p n c).
+Scheme vr_ind' := Induction for vr Sort Prop with cr_ind' := Induction for cr Sort Prop.
+Combined Scheme vrcr from vr_ind',cr_ind'.
+Lemma grow R T : extension R T -> (forall v w, vr R v w -> vr T v w) /\ (forall m n, cr R m n -> cr T m n).
+Proof. intro X;apply vrcr;intros;constructor;auto. Qed.
+
+Lemma closed_as_ren v : closedV v -> forall r, ren_uv r v = v.
+Proof. intros K r;rewrite rinstInst'_uv;apply K. Qed.
+Lemma actual_closed : closedV actual.
+Proof. intro σ;reflexivity. Qed.
+Lemma packet_ren a s x : ren_uv a (packet s x)=packet (ren_uv a s) (ren_uv a x).
+Proof. unfold packet,up2;cbn [ren_uv ren_uc];f_equal;f_equal;f_equal;rewrite !renRen_uv;apply extRen_uv;reflexivity. Qed.
+Lemma packet_sub e s x : subst_uv e (packet s x)=packet (subst_uv e s) (subst_uv e x).
+Proof. unfold packet,up2;cbn [subst_uv subst_uc];f_equal;f_equal;f_equal;rewrite renSubst_uv,substRen_uv;apply ext_uv;intro i;unfold up_uv_uv,funcomp,scons;cbn;rewrite renRen_uv;reflexivity. Qed.
+Lemma rename_3 a x : ren_uv (up_ren (up_ren (up_ren a))) (up3 x)=up3 (ren_uv a x).
+Proof. unfold up3;rewrite !renRen_uv;apply extRen_uv;reflexivity. Qed.
+Lemma substitute_3 e x : subst_uv (up_uv_uv (up_uv_uv (up_uv_uv e))) (up3 x)=up3 (subst_uv e x).
+Proof. unfold up3;rewrite renSubst_uv,substRen_uv;apply ext_uv;intros i;cbn. unfold up_uv_uv,funcomp,scons. cbn. rewrite !renRen_uv. apply extRen_uv;reflexivity. Qed.
+Lemma request_ren a s p m n : ren_uc a (request s p m n)=request (ren_uv a s) (ren_uv a p) (ren_uc (up_ren a) m) (ren_uc a n).
+Proof.
+ unfold request,inspect,body,call3,call2,call;cbn [ren_uc ren_uv]. rewrite !rename_3.
+ repeat first [reflexivity|solve [rewrite !renRen_uv;apply extRen_uv;reflexivity]|f_equal].
+Qed.
+Lemma request_sub e s p m n : subst_uc e (request s p m n)=request (subst_uv e s) (subst_uv e p) (subst_uc (up_uv_uv e) m) (subst_uc e n).
+Proof.
+ unfold request,inspect,body,call3,call2,call;cbn [subst_uc subst_uv]. rewrite !substitute_3.
+ repeat first [reflexivity|solve [rewrite renSubst_uv,substRen_uv;apply ext_uv;reflexivity]|f_equal].
+Qed.
+
+Lemma fresh_ren a n : ren_uc a (fresh n)=fresh (ren_uc (up_ren a) n).
+Proof. unfold fresh,local_generator,call;cbn [ren_uc ren_uv];rewrite (closed_as_ren _ actual_closed);reflexivity. Qed.
+Lemma fresh_sub e n : subst_uc e (fresh n)=fresh (subst_uc (up_uv_uv e) n).
+Proof. unfold fresh,local_generator,call;cbn [subst_uc subst_uv];rewrite actual_closed;reflexivity. Qed.
+Section substitutions.
+Context {R:nat->uv->Prop} (names:stable R).
+Lemma renamed :
+ (forall x y, vr R x y -> forall a b r, vr R (ren_vl a b r x) (ren_uv r y)) /\
+ (forall m n, cr R m n -> forall a b r, cr R (ren_cm a b r m) (ren_uc r n)).
+Proof.
+ apply vrcr;intros;cbn [ren_vl ren_cm ren_uc ren_uv];rewrite ?packet_ren,?request_ren,?fresh_ren;
+  try solve [constructor;eauto]. rewrite (closed_as_ren _ (names _ _ r));constructor;assumption.
+Qed.
+Definition coherent (g:nat->vl) (h:nat->uv) := forall i, vr R (g i) (h i).
+Lemma term_lift g h : coherent g h -> coherent (up_vl_vl g) (up_uv_uv h).
+Proof. intros H [|i];[constructor|apply (proj1 renamed),H]. Qed.
+Lemma type_lift_v g h : coherent g h -> coherent (up_vty_vl g) h.
+Proof. intros H i;rewrite <-(rinstId'_uv (h i));apply (proj1 renamed),H. Qed.
+Lemma type_lift_c g h : coherent g h -> coherent (up_cty_vl g) h.
+Proof. intros H i;rewrite <-(rinstId'_uv (h i));apply (proj1 renamed),H. Qed.
+Lemma substituted :
+ (forall x y, vr R x y -> forall a b g h, coherent g h -> vr R (subst_vl a b g x) (subst_uv h y)) /\
+ (forall m n, cr R m n -> forall a b g h, coherent g h -> cr R (subst_cm a b g m) (subst_uc h n)).
+Proof.
+ apply vrcr;intros;cbn [subst_vl subst_cm subst_uc subst_uv];rewrite ?packet_sub,?request_sub,?fresh_sub;
+ try solve [apply H|constructor;eauto using term_lift,type_lift_v,type_lift_c].
+ rewrite (names _ _ r);constructor;assumption.
+Qed.
+Lemma one m n v w : cr R m n -> vr R v w -> cr R (vsubst1 m v) (usubst1 n w).
+Proof. intros H T;apply (proj2 substituted);[exact H|intros [|i];[exact T|constructor]]. Qed.
+Lemma two m n v w t u : cr R m n -> vr R v w -> vr R t u -> cr R (vsubst2 m v t) (usubst2 n w u).
+Proof. intros H T V;apply (proj2 substituted);[exact H|intros [|[|i]];[exact V|exact T|constructor]]. Qed.
+Lemma type1 m n A : cr R m n -> cr R (tsubstV m A) n.
+Proof. intro H;rewrite <-(instId'_uc n);apply (proj2 substituted);[exact H|intros i;constructor]. Qed.
+Lemma type2 m n B : cr R m n -> cr R (tsubstC m B) n.
+Proof. intro H;rewrite <-(instId'_uc n);apply (proj2 substituted);[exact H|intros i;constructor]. Qed.
+End substitutions.
+
+(* A well-typed closed source exposes no free term variables. *)
+Fixpoint scopedV d x := match x with
+ | var_vl i => i<d | VPair v w | VInj v w => scopedV d v /\ scopedV d w
+ | VThunk m => scopedC d m | _ => True end
+with scopedC d m := match m with
+ | Force v | Halt v => scopedV d v | Lam _ m | New _ m | Fix _ m => scopedC (S d) m
+ | TLamV m | TLamC m | TAppV m _ | TAppC m _ => scopedC d m
+ | App m v => scopedC d m /\ scopedV d v | RecB v m n => scopedV d v /\ scopedC d m /\ scopedC d n
+ | RecProd v m => scopedV d v /\ scopedC (S(S d)) m
+ | RecOSum a p m n => scopedV d a /\ scopedV d p /\ scopedC (S d) m /\ scopedC d n | Err => True end.
+Lemma typed_support L :
+ (forall S G v A, L ∣ S ∣ G ⊢v v:A -> scopedV (length G) v) /\
+ (forall S G m B, L ∣ S ∣ G ⊢c m:B -> scopedC (length G) m).
+Proof. apply typed_ind;cbn;intros;unfold shiftV,shiftC in *;rewrite ?length_map in *;try tauto. apply nth_error_Some;congruence. Qed.
+Definition fixes d (e:nat->uv) := forall i, i<d -> e i=var_uv i.
+Lemma fixes_up d e : fixes d e -> fixes (S d) (up_uv_uv e).
+Proof. intros H [|i] I;[reflexivity|];unfold up_uv_uv,funcomp,scons;cbn;rewrite H by lia;reflexivity. Qed.
+Lemma support R (S:stable R) :
+ (forall v w, vr R v w -> forall d e, scopedV d v -> fixes d e -> subst_uv e w=w) /\
+ (forall m n, cr R m n -> forall d e, scopedC d m -> fixes d e -> subst_uc e n=n).
+Proof.
+ apply vrcr;intros;cbn [scopedV scopedC] in *;cbn [subst_uv subst_uc];rewrite ?fresh_sub,?packet_sub,?request_sub;
+ repeat match goal with H:_ /\ _ |- _ => destruct H end;
+ try solve [auto|apply S;assumption|f_equal;eauto using fixes_up].
+ exact (S i v r e).
+Qed.
+Lemma closed_value R (S:stable R) v w : scopedV 0 v -> vr R v w -> closedV w.
+Proof. intros H T e;eapply (proj1 (support _ S));[exact T|exact H|intros i F;lia]. Qed.
+Lemma closed_comp R (S:stable R) m n : scopedC 0 m -> cr R m n -> closedC n.
+Proof. intros H T e;eapply (proj2 (support _ S));[exact T|exact H|intros i F;lia]. Qed.

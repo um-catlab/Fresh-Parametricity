@@ -1,0 +1,49 @@
+(* One abstract dynamic carrier suffices for every schedule: a label is a
+   public script guard. Payloads remain at the X of their generator. Each
+   recursive call of [invoke] installs a dictionary at a freshly chosen
+   physical label while retaining its receiver's complete responder stack. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Protocol Scripted ControlTyped Soundness PLRules Derived.
+Import ListNotations.
+
+Local Definition X := var_vty 0.
+Local Definition Z := var_cty 0.
+Definition option_of A :=
+ TAllC (TArr (TU (TArr (ren_vty id shift A) Z)) (TArr (TU Z) Z)).
+Definition dictionary A D := TProd (TU (TArr A (FTy D))) (TU (TArr D (option_of A))).
+Definition allocate D := TU (TAllV (FTy (dictionary X (ren_vty shift id D)))).
+Definition hook := TU (TArr X (TAllC Z)).
+Definition dormant := VThunk (Lam X (TLamC (void Z))).
+
+(* kick, x, hook, label, recursive call, initial label, leave, client,
+   control, chooser *)
+Definition transmit := VThunk (Lam X (TLamC (Lam (TU (TArr guard Z))
+  (prefix 9 send_bits Z (check_label 3 Z
+    (pick 9 Z (App (force_at 0) (var_vl 3)) (TAppC (App (force_at 2) (var_vl 1)) Z))))))).
+(* x, stop, fresh, no, yes, sender, former hook, label, recursive call,
+   initial label, leave, client, control, chooser *)
+Definition linked := VThunk (Lam X (TLamC
+  (pick 13 Z (App (TAppC (force_at 1) Z) (VThunk (App (force_at 4) (var_vl 0))))
+    (TAppC (App (force_at 6) (var_vl 0)) Z)))).
+(* no, yes, sender, hook, label, recursive call, initial label, leave,
+   client, control, chooser *)
+Definition receive := VThunk (Lam guard (TLamC (Lam (TU (TArr X Z)) (Lam (TU Z)
+  (prefix 10 receive_bits Z (check_label 4 Z (check_label 2 Z
+    (pick 10 Z (force_at 0)
+      (bind guard Z (scan 10)
+        (App (TAppC (force_at 10) Z) (VThunk (Lam (escapeTy Z)
+          (App (TAppC (force_at 9) Z)
+            (VThunk (App (App (force_at 7) (var_vl 1)) linked))))))))))))))).
+Definition invoke := Fix (TArr guard (TArr hook Z)) (Lam guard (Lam hook
+  (App (force_at 5) (VPair transmit receive)))).
+Definition dispatcher := VThunk (TLamV (TLamC (Lam (TU (TArr (dictionary X guard) Z))
+  (App (TAppC (force_at 1) Z) (VThunk (Lam (escapeTy Z)
+    (prefix 3 create_bits Z (bind guard Z (scan 3)
+      (App (App invoke (var_vl 0)) dormant))))))))).
+Theorem dispatcher_typed : [controlTy;chooseTy] ⊢PLv dispatcher : allocate guard.
+Proof. tc. Qed.
+Definition chosen_dispatcher := subst_uv effects (erv dispatcher).
+Corollary dispatcher_in_domain η : vdom (Model.tPV (semV (allocate guard)) η) chosen_dispatcher.
+Proof. exact (fund_val _ _ _ η effects effects dispatcher_typed (effects_typed η)). Qed.
+Print Assumptions dispatcher_in_domain.

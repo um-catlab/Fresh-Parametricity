@@ -1,0 +1,161 @@
+(* Each event has a separate two-bit instruction. The first bit selects
+   the row and the second bit the column. Missing bits are zero. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+
+Definition branch l r := UApp (UApp (UForce choice) (UThunk l)) (UThunk r).
+Definition loop := UFix (UForce (var_uv 0)).
+Definition word a b c d := branch loop (branch (branch a b) (branch c d)).
+Definition code s := hd false (advance s).
+Definition column s := hd false (advance (advance s)).
+Definition valid s := hd false s.
+Definition remaining s := if valid s then advance (advance (advance s)) else advance s.
+Definition select4 s (a b c d : uc) := if valid s then
+ if code s then if column s then d else c else if column s then b else a else loop.
+Lemma local_pure k m n : m ⤳ n -> forall s o, observes s (plug k m) o <-> observes s (plug k n) o.
+Proof. intros H s o; exact (pure_prefix _ _ (plug_step k _ _ H) (s,o)). Qed.
+Lemma branch_obs k s l r o : observes s (plug k (branch l r)) o <->
+ observes (advance s) (plug k (select s l r)) o.
+Proof.
+ unfold branch,choice. rewrite (local_pure k _ _ (US_App _ _ _ (US_App _ _ _ (US_Force _))) s o).
+ apply observed_choice.
+Qed.
+Lemma word_obs k s a b c d o : observes s (plug k (word a b c d)) o <->
+ observes (remaining s) (plug k (select4 s a b c d)) o.
+Proof.
+ unfold word;rewrite branch_obs. unfold select,select4,remaining,valid,code,column.
+ destruct (hd false s);[|reflexivity]. rewrite branch_obs;unfold select.
+ destruct (hd false (advance s));rewrite branch_obs;reflexivity.
+Qed.
+
+Definition value e x := subst_uv e (erv x).
+Definition computation e m := subst_uc e (erc m).
+Lemma lam_obs k s e m v o :
+ observes s (plug k (call (UThunk (ULam (subst_uc (up_uv_uv e) m))) v)) o <->
+ observes s (plug k (subst_uc (scons v e) m)) o.
+Proof.
+ unfold call. rewrite (local_pure k _ _ (US_App _ _ _ (US_Force _)) s o).
+ rewrite (local_pure k _ _ (US_Beta _ _) s o),usubst1_up. reflexivity.
+Qed.
+Lemma operation e i B a b c d : e i=choice ->
+ computation e (instruction i B a b c d)=word (computation e a) (computation e b) (computation e c) (computation e d).
+Proof. unfold computation,instruction,pick,word,branch;cbn;intro E;rewrite E;reflexivity. Qed.
+
+Definition row0 := value effects ignored.
+Definition marked h k := value (scons (escape h) (scons k effects)) dormant.
+
+Definition local_generator := call actual.
+Definition kenv k := scons k effects.
+Definition issue k := UApp (UForce control) (value (kenv k) callback).
+Lemma alloc_site h s k o :
+ observes s (plug h (local_generator k)) o <->
+ observes (remaining s) (plug h (select4 s (call k row0) (issue k) loop loop)) o.
+Proof.
+ change (local_generator k) with (call (UThunk (ULam (subst_uc (up_uv_uv effects) (erc alloc_body)))) k).
+ rewrite lam_obs. fold (kenv k). fold (computation (kenv k) alloc_body). unfold alloc_body.
+ rewrite (operation (kenv k) 2 _ _ _ _ _ eq_refl),word_obs.
+ unfold select4;destruct (valid s),(code s),(column s);reflexivity.
+Qed.
+Lemma marked_enter h s k o : term_obs o -> observes s (plug h (issue k)) o <->
+ observes s (plug h (call k (marked h k))) o.
+Proof.
+ intro O. unfold issue,control. rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _)) s o).
+ pose proof (capture_obs h (subst_uc (kenv k) (erc (Lam (escapeTy (var_cty 0)) (App (get 1) dormant)))) (s,o)) as E.
+ rewrite E;[|exact O].
+ unfold outcome;cbn [fst snd]. change (subst_uc (kenv k) (erc (Lam (escapeTy (var_cty 0)) (App (get 1) dormant)))) with (ULam (subst_uc (up_uv_uv (kenv k)) (erc (App (get 1) dormant)))). rewrite (local_pure h _ _ (US_Beta _ _) s o),usubst1_up;reflexivity.
+Qed.
+
+Lemma lambda_obs h s e m v o :
+ observes s (plug h (UApp (ULam (subst_uc (up_uv_uv e) m)) v)) o <->
+ observes s (plug h (subst_uc (scons v e) m)) o.
+Proof. rewrite (local_pure h _ _ (US_Beta _ _) s o),usubst1_up;reflexivity. Qed.
+Lemma call_two h s e m v w o :
+ observes s (plug h (call2 (UThunk (ULam (subst_uc (up_uv_uv e) (ULam m)))) v w)) o <->
+ observes s (plug h (subst_uc (scons w (scons v e)) m)) o.
+Proof.
+ change (plug h (call2 (UThunk (ULam (subst_uc (up_uv_uv e) (ULam m)))) v w))
+   with (plug (w::h) (call (UThunk (ULam (subst_uc (up_uv_uv e) (ULam m)))) v)).
+ rewrite lam_obs. apply lambda_obs.
+Qed.
+Definition call3 f a b c := UApp (call2 f a b) c.
+Lemma call_three h s e m v w r o :
+ observes s (plug h (call3 (UThunk (ULam (subst_uc (up_uv_uv e) (ULam (ULam m))))) v w r)) o <->
+ observes s (plug h (subst_uc (scons r (scons w (scons v e))) m)) o.
+Proof.
+ change (plug h (call3 _ v w r)) with (plug (r::h) (call2 (UThunk (ULam (subst_uc (up_uv_uv e) (ULam (ULam m))))) v w)).
+ rewrite call_two. apply lambda_obs.
+Qed.
+Definition channels h k := scons (escape h) (kenv k).
+Definition registration h k := value (channels h k) collect.
+Definition inactive := value effects (block TBool (opt (var_vty 0))).
+Lemma initial_key h k : marked h k=UPair (registration h k) inactive.
+Proof. reflexivity. Qed.
+Definition prepared x := scons UTru (scons x (scons UTru (kenv UTru))).
+Definition recovered x := value (prepared x) replacement.
+Definition inject1 := value effects reply.
+Definition project1 x := value (prepared x) projected.
+Lemma recovered_key x : recovered x=UPair inject1 (project1 x).
+Proof. reflexivity. Qed.
+Lemma reselect h s k m o : term_obs o ->
+ observes s (plug h (call (escape k) (UThunk m))) o <-> observes s (plug k m) o.
+Proof.
+ intro O. unfold call; change (escape k) with (UThunk (resume k)).
+ rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _)) s o).
+ exact (resume_obs h k m (s,o) O).
+Qed.
+Lemma registration_gate h s k0 k x b o : term_obs o ->
+ observes s (plug h (call2 (registration k0 k) x b)) o <->
+  observes (remaining s)
+   (if andb (valid s) (andb (code s) (column s)) then plug k0 (call k (recovered x)) else plug h loop) o.
+Proof.
+ intro O. change (registration k0 k) with
+   (UThunk (ULam (subst_uc (up_uv_uv (channels k0 k)) (ULam (erc collect_body))))).
+ rewrite call_two. fold (computation (scons b (scons x (channels k0 k))) collect_body).
+ unfold collect_body. rewrite (operation (scons b (scons x (channels k0 k))) 5 _ _ _ _ _ eq_refl),word_obs.
+ unfold select4; destruct (valid s),(code s),(column s);try reflexivity.
+ cbn [andb]. change (computation (scons b (scons x (channels k0 k))) handoff) with
+   (call (escape k0) (UThunk (call k (recovered x)))).
+ apply reselect,O.
+Qed.
+
+Lemma delivery h s x b o :
+ observes s (plug h (call2 inject1 x b)) o <-> observes s (plug h (call b UTru)) o.
+Proof.
+ change inject1 with (UThunk (ULam (subst_uc (up_uv_uv effects) (ULam (UApp (UForce (var_uv 0)) UTru))))).
+ rewrite call_two;reflexivity.
+Qed.
+Lemma projection_gate h s x token yes no o : observes s (plug h (call3 (project1 x) token yes no)) o <->
+ observes (remaining s)
+  (plug h (if andb (valid s) (andb (code s) (negb (column s))) then call yes x else loop)) o.
+Proof.
+ change (project1 x) with (UThunk (ULam (subst_uc (up_uv_uv (prepared x)) (ULam (ULam (erc project_body)))))).
+ rewrite call_three. fold (computation (scons no (scons yes (scons token (prepared x)))) project_body).
+ unfold project_body. rewrite (operation (scons no (scons yes (scons token (prepared x)))) 8 _ _ _ _ _ eq_refl),word_obs.
+ unfold select4;destruct (valid s),(code s),(column s);reflexivity.
+Qed.
+Lemma loop_never h s o : ~observes s (plug h loop) o.
+Proof.
+ set (m:=plug h loop);set (n:=plug h (UForce (UThunk loop))).
+ assert (S:m ⤳ n) by (apply plug_step;apply US_Fix).
+ assert (T:n ⤳ m) by (apply plug_step;apply US_Force).
+ apply (no_divergent_outcome m (s,o)).
+ assert (K:forall c d, c ⤳* d -> c=m \/ c=n -> d=m \/ d=n).
+ { intros c d E;induction E;[auto|]. intros [->| ->];apply IHE;
+   [right;eapply ustep_det;eassumption|left;eapply ustep_det;eassumption]. }
+ intros c E;destruct (K _ _ E (or_introl eq_refl)) as [->| ->];eauto.
+Qed.
+Definition forbidden := UThunk (ULam loop).
+Lemma rejected h s v o : ~ observes s (plug h (call forbidden v)) o.
+Proof.
+ unfold forbidden,call. rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _))), (local_pure h _ _ (US_Beta _ _)).
+ apply loop_never.
+Qed.
+Lemma ignored_key : row0=UPair forbidden forbidden.
+Proof. reflexivity. Qed.
+Lemma inactive_rejected : inactive=forbidden.
+Proof. reflexivity. Qed.
+
+Print Assumptions registration_gate.
+Print Assumptions projection_gate.

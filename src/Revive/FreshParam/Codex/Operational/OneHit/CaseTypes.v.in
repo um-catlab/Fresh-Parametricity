@@ -1,0 +1,49 @@
+(* Type homomorphism specializing the abstract generator's handle to Bool.
+   An open sum suspends encoding, so producing a value is always pure. *)
+From Stdlib Require Import List Bool.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once PLRules Derived Soundness.
+Import ListNotations.
+Definition dynV := TU (FTy TBool).
+Fixpoint handleV A := match A with
+ | var_vty i => var_vty i | TBool => TBool | TProd A B => TProd (handleV A) (handleV B)
+ | TU B => TU (handleC B) | TCase A => kv (handleV A) | TOSum => dynV end
+with handleC B := match B with
+ | var_cty i => var_cty i | TObs => TObs | TArr A B => TArr (handleV A) (handleC B)
+ | TAllV B => TAllV (handleC B) | TAllC B => TAllC (handleC B) end.
+Definition handleG := map handleV.
+Lemma opt_ren X a b : ren_cty a b (opt X) = opt (ren_vty a b X).
+Proof. unfold opt;cbn;f_equal;f_equal;f_equal;f_equal;rewrite !renRen_vty;apply extRen_vty;reflexivity. Qed.
+Lemma opt_sub X a b : subst_cty a b (opt X) = opt (subst_vty a b X).
+Proof. unfold opt;cbn;f_equal;f_equal;f_equal;f_equal;rewrite renSubst_vty,substRen_vty;apply ext_vty;reflexivity. Qed.
+Lemma kv_ren X a b : ren_vty a b (kv X)=kv (ren_vty a b X).
+Proof. unfold kv;cbn [ren_vty ren_cty];now rewrite opt_ren. Qed.
+Lemma kv_sub X a b : subst_vty a b (kv X)=kv (subst_vty a b X).
+Proof. unfold kv;cbn [subst_vty subst_cty];now rewrite opt_sub. Qed.
+Lemma handle_ren :
+ (forall A a b, handleV (ren_vty a b A)=ren_vty a b (handleV A)) /\
+ (forall B a b, handleC (ren_cty a b B)=ren_cty a b (handleC B)).
+Proof. apply vty_cty_ind;intros;cbn [handleV handleC ren_vty ren_cty];rewrite ?kv_ren;try reflexivity;try congruence;f_equal;eauto. Qed.
+Lemma handle_sub :
+ (forall A a b σ τ,(forall i, handleV (a i)=σ i) -> (forall i, handleC (b i)=τ i) ->
+ handleV (subst_vty a b A)=subst_vty σ τ (handleV A)) /\
+ (forall B a b σ τ,(forall i, handleV (a i)=σ i) -> (forall i, handleC (b i)=τ i) ->
+ handleC (subst_cty a b B)=subst_cty σ τ (handleC B)).
+Proof.
+ apply vty_cty_ind;intros;cbn [handleV handleC subst_vty subst_cty];try reflexivity;try congruence;try solve [f_equal;eauto].
+ - rewrite kv_sub;f_equal;eauto.
+ - f_equal;eapply H;[intros [|i]|intro i];cbn;unfold up_vty_vty,up_vty_cty,funcomp;cbn;rewrite ?(proj1 handle_ren),?(proj2 handle_ren);congruence.
+ - f_equal;eapply H;[intro i|intros [|i]];cbn;unfold up_cty_vty,up_cty_cty,funcomp;cbn;rewrite ?(proj1 handle_ren),?(proj2 handle_ren);congruence.
+Qed.
+Lemma hvinst B A : handleC (vinst B A)=vinst (handleC B) (handleV A).
+Proof. unfold vinst;apply (proj2 handle_sub);intros [|i];reflexivity. Qed.
+Lemma hcinst B A : handleC (cinst B A)=cinst (handleC B) (handleC A).
+Proof. unfold cinst;apply (proj2 handle_sub);intros [|i];reflexivity. Qed.
+Lemma VG G : handleG (shiftV G)=shiftV (handleG G).
+Proof. unfold handleG,shiftV;rewrite !map_map;apply map_ext;intros;apply (proj1 handle_ren). Qed.
+Lemma CG G : handleG (shiftC G)=shiftC (handleG G).
+Proof. unfold handleG,shiftC;rewrite !map_map;apply map_ext;intros;apply (proj1 handle_ren). Qed.
+Lemma source_types : (forall A,plV A=true -> handleV A=A) /\ (forall B,plC B=true -> handleC B=B).
+Proof. apply vty_cty_ind;cbn;intros; try discriminate;rewrite ?Bool.andb_true_iff in *;f_equal;tauto. Qed.
+Lemma source_env G : Forall (fun x=>plV x=true) G -> handleG G=G.
+Proof. induction 1;cbn;[reflexivity|f_equal;auto;apply (proj1 source_types);assumption]. Qed.

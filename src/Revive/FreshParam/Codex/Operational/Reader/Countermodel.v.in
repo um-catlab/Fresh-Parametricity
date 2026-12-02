@@ -1,0 +1,130 @@
+(* Countermodel to the weak return-or-insensitive disjunction at the single
+   Church dictionary instantiation. The same PL rules and denotation proofs
+   are compiled against the two-setting reader interpretation. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Soundness PLExamples.
+From Revive.FreshParam.Codex.Operational Require Import Canonical ChurchDictionary.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition success_k b := VThunk (Lam D (Halt b)).
+Definition probe b := runObs (call (var_vl 0)) (success_k b).
+Definition always_returns := PEqC TObs (probe VTru) (Halt VTru).
+Definition probes_equal := PEqC TObs (probe VTru) (probe VFls).
+
+Lemma simpler : [Src] ⨾ [] ⨾ [] ⊩ alternatives -> [Src] ⨾ [] ⨾ [] ⊩ POr always_returns probes_equal.
+Proof.
+  intro H. eapply D_OrE; [exact H| | |ltc].
+  - apply D_OrI1.
+    eapply D_ExVE; [apply D_Hyp; left; reflexivity| |ltc].
+    eapply D_ExVE; [apply D_Hyp; left; reflexivity| |ltc].
+    match goal with |- deriv ?G _ ?P _ =>
+      assert (Hret : G ⨾ [] ⨾ P ⊩ returns (var_vl 2) (var_vl 1) (var_vl 0))
+        by (apply D_Hyp; left; reflexivity) end.
+    vm_compute. evaluates ltac:(exact Hret).
+  - apply D_OrI2. match goal with |- deriv ?G _ ?P _ =>
+      pose proof (D_Hyp G [] P (insensitive (var_vl 0)) (or_introl eq_refl)) as Hi end.
+    exact (D_AllVE _ _ _ _ _ (success_k VFls)
+      (D_AllVE _ _ _ _ _ (success_k VTru) Hi ltac:(tc)) ltac:(tc)).
+Qed.
+
+Lemma mix_per (P : CPER) a a' b b' :
+  P a a' -> P b b' -> P (URead a b) (URead a' b').
+Proof.
+  intros Ha Hb. apply cper_closed. intros k k' Hk [r o] Ho.
+  specialize (Hk _ _ Ha) as TA. specialize (Hk _ _ Hb) as TB.
+  specialize (TA (r,o) Ho). specialize (TB (r,o) Ho).
+  unfold observes in *; cbn [fst snd] in *. rewrite !select_plug in *.
+  destruct r; assumption.
+Qed.
+
+Lemma divergent_never_observed r m t : chooseC r m ⇓ t -> ~ udiv m.
+Proof.
+  intros [Hs HT]. remember (chooseC r m) as start eqn:Eq.
+  revert m Eq. induction Hs; intros m -> Hd.
+  - destruct (Hd _ (USt_refl _)) as [m' Hm]. exact (uterm_no_step _ _ HT (choose_step r _ _ Hm)).
+  - destruct (Hd _ (USt_refl _)) as [m' Hm].
+    apply (IHHs HT m'); [exact (ustep_det _ _ _ H (choose_step r _ _ Hm))|].
+    apply (proj1 (udiv_step _ _ Hm)), Hd.
+Qed.
+
+Lemma observable_empty_stack : perp (Lift obs_rel) [] [].
+Proof.
+  intros c d [[Dc Dd] | [[Ec Ed] | (t & u & Ec & Ed & _ & _ & (b & -> & -> & _))]] [r o] _; change (chooseC r c ⇓ o <-> chooseC r d ⇓ o).
+  - split; intros H; exfalso; eapply divergent_never_observed; eassumption.
+  - pose proof (choose_eval r _ _ Ec) as Ec'. pose proof (choose_eval r _ _ Ed) as Ed'.
+    split; intros H; [rewrite (ueval_det _ _ _ H Ec'); exact Ed'|rewrite (ueval_det _ _ _ H Ed'); exact Ec'].
+  - pose proof (choose_eval r _ _ Ec) as Ec'. pose proof (choose_eval r _ _ Ed) as Ed'.
+    split; intros H; [rewrite (ueval_det _ _ _ H Ec'); exact Ed'|rewrite (ueval_det _ _ _ H Ed'); exact Ec'].
+Qed.
+
+Definition empty_logical : senv := fun _ => existT lsem KProp False.
+Lemma empty_wf : Dwf empty_logical.
+Proof. intros i; cbn; tauto. Qed.
+Lemma or_elimination η γ φ ψ :
+  holds η γ empty_logical (POr φ ψ) -> holds η γ empty_logical φ \/ holds η γ empty_logical ψ.
+Proof.
+  intros H. specialize (H KProp (holds η γ empty_logical φ \/ holds η γ empty_logical ψ)%type eq_refl
+    ltac:(cbn; tauto) ltac:(cbn; tauto)) as E.
+  cbn [den dcons scons projT1 projT2] in E. repeat rewrite cast_id in E.
+  apply E; intro H1; [left|right]. all: eapply holds_lift; [apply empty_wf|exact H1].
+Qed.
+
+(* Both converters may always raise an error. The returned pair is a rigid
+   source value. The reader bit controls only whether that pair is returned. *)
+Definition producer := TLamV (Derived.ret (dict (var_vty 0) (var_vty 1))
+  (VPair (VThunk (Lam (var_vty 0) Err)) (VThunk (Lam (var_vty 1) Err)))).
+Lemma producer_typed : [] ⊢PLc producer : provider Y.
+Proof.
+  apply T_TLamV, Derived.T_Ret; [reflexivity|]. apply T_Pair.
+  all: apply T_Thunk, T_Lam; [reflexivity|apply T_Err; reflexivity].
+Qed.
+
+Definition carrier := PEnv (fun _ => boolPER) (fun _ => obsC).
+Definition mixed := URead UErr (erc producer).
+Definition γ := scons (UThunk mixed) (fun _ => UTru).
+
+Lemma well_variables : GrelP carrier [Src] γ γ.
+Proof.
+  intros [|[|i]] A H; cbn in H; try discriminate. inversion H; subst A.
+  exists mixed, mixed. split; [reflexivity|]. split; [reflexivity|].
+  apply mix_per; [apply per_err|].
+  exact (fund_comp [] producer (provider Y) carrier (fun _ => UTru) (fun _ => UTru)
+    producer_typed ltac:(intros [|i] a He; discriminate)).
+Qed.
+
+Ltac execute :=
+  split; [repeat (eapply USt_step; [first [apply US_Beta|apply US_Force|apply US_ErrApp|
+             apply US_App, US_Force|apply US_App, US_Beta]|]); apply USt_refl|constructor].
+
+Lemma never_returns_rigidly : ~ holds carrier γ empty_logical always_returns.
+Proof.
+  intros H. apply holds_PEqC in H.
+  specialize (H [] [] observable_empty_stack (true,UErr) (or_intror (or_intror eq_refl))).
+  assert (E : observes (subst_uc γ (erc (probe VTru))) (true,UErr)) by (vm_compute; execute).
+  assert (N : chooseC true (subst_uc γ (erc (Halt VTru))) ⇓ UHalt UTru) by (vm_compute; execute).
+  discriminate (ueval_det _ _ _ (proj1 H E) N).
+Qed.
+
+Lemma successful_setting_reads_the_continuation : ~ holds carrier γ empty_logical probes_equal.
+Proof.
+  intros H. apply holds_PEqC in H.
+  specialize (H [] [] observable_empty_stack (false,UHalt UTru) (or_introl eq_refl)).
+  assert (E : observes (subst_uc γ (erc (probe VTru))) (false,UHalt UTru)) by (vm_compute; execute).
+  assert (N : chooseC false (subst_uc γ (erc (probe VFls))) ⇓ UHalt UFls) by (vm_compute; execute).
+  discriminate (ueval_det _ _ _ (proj1 H E) N).
+Qed.
+
+Theorem not_derivable : ~ ([Src] ⨾ [] ⨾ [] ⊩ alternatives).
+Proof.
+  intros H. pose proof (soundness _ _ _ _ (simpler H) carrier γ empty_logical empty_wf
+    well_variables ltac:(intros [|i] τ E; discriminate) ltac:(intros φ [])) as Ho.
+  destruct (or_elimination _ _ _ _ Ho); [eapply never_returns_rigidly|eapply successful_setting_reads_the_continuation]; assumption.
+Qed.
+Print Assumptions not_derivable.
+
+Corollary canonicity_not_derivable : ~ ([Src] ⨾ [] ⨾ [] ⊩ canonicity).
+Proof. intros H. apply not_derivable, canonicity_to_alternatives, H. Qed.
+
+Print Assumptions canonicity_not_derivable.

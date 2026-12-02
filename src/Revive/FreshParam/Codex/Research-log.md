@@ -1,0 +1,77 @@
+# Research log
+
+The run began at 22:53 Eastern on November 22, 2026. The first run treated 06:53 Eastern on November 23 as the wall-clock deadline. The resumption below corrects the accounting to eight active hours.
+
+## Starting definitions
+
+A source equation in this investigation is a derivation in the current `PLLogic.deriv`, with empty formula and logical-variable contexts and well-typed source endpoints. Computation equality is equality of thunks. The current syntax leaves type variables implicit. A target contextual equivalence supplies both typing derivations and agreement on halting with each Boolean and on error in every well-typed closing context of result type `TObs`. Type safety and determinism leave divergence as the remaining outcome.
+
+The term translation adds a case argument at value-type abstraction. Each value-type application allocates a fresh token. Computation-type application passes no token. The current boundary `WG` wraps the result and all free term variables recursively. At a value universal it discards the external case and uses a freshly allocated case. In particular, the identity wrapper at a type variable can become a substantive wrapper after specialization.
+
+The roadmap asks for the implication from source *derivability*. Neis, Dreyer and Rossberg's JFP Theorem 25 starts from a parametric logical relation for System G and treats closed terms. They discuss term-variable wrapping for an open extension following the theorem. Devriese, Patrignani and Piessens prove a source contextual equivalence for their universal-dictionary attack and analyze how its argument changes in the presence of effects (§§3.2, 4). These starting hypotheses need their own proofs for the present CBPV logic. [NDR](https://www.cambridge.org/core/journals/journal-of-functional-programming/article/nonparametric-parametricity/C81A547CCE117F612341364FB10FDEEF) · [DPP](https://squera.github.io/pdf/poly-seal-no-j.pdf)
+
+## 23:38 Eastern, before the first hourly review
+
+* The current `OblC` makes every well-typed function returning `Obs` oblivious. A closed client can give the same case twice to a supplied polymorphic query. Its wrapper gives the query two fresh cases. The existing target term `tyEq` observes the difference. This refutes roadmap step 11 at a closed source type, for every predicate environment.
+* An operational simulation records pending cases on the elimination stack. Each source reduction costs at least one target step, including after arbitrary target substitutions. Determinism reflects terminal observations without a termination or classical-choice axiom. This gives the full ground instance, including internal polymorphism, recursion and arbitrary PL proofs. Marked-context arguments extend it to first-order interfaces.
+* The actual Church universal dictionary can allocate a single private token for injection and projection. A closing context separates the two wrapped clients. Monomorphic CPS loses the intended source equivalence through reentry. For genuine Church F, a single source canonicity judgment suffices to prove the source equation. The current rules provide no established derivation of that judgment. A general rule commuting the Church lifting with intersection is refuted by the existing PL model.
+* A two-direction wrapper conversion, including the `WG` treatment of term variables, can be checked directly against target logical relations. First testing abstract computations for head termination admits an untyped force coercion that refutes even a PL eta equation. The replacement tests computations on complete stacks at `Obs`. Its remaining work is proof-rule soundness, including equality substitution.
+* No source rules, translations, wrapper definitions, or external scratch files were changed for these results. `Ground/Translation.v` adapts the frozen structural substitution proof and rechecks it against `Translate.v`.
+
+## 23:53 Eastern, first hourly review
+
+The work on the theorem is producing independent mathematical tests. A clean reconstruction of `HMain.sound` succeeds. In that same archived calculus a concrete pair of observations, `true` and `false`, are provably equal. The derivation works both via the archival fresh-allocation rule and independently via its identity-extension rule for an OSum-free term. The nonlinear closure of admissibility allows a test to run a computation twice. The source PL has a smaller collection of admissibility rules.
+
+The new binary model uses complete observation stacks. It validates both directions of value-universal beta and eta, open wrapper conversion, and the whole arbitrary-interface Church existential representation-independence principle (`Representation.v`). Its representation invariant only concerns the implementations' fields. An independently checked reader model of the unchanged source proof rules refutes even the weaker proposed canonicity premise on the Church dictionary. That premise cannot produce a counterexample to transfer. The dictionary's source equation itself is unresolved.
+
+Decision: retain the existential result, retire the canonicity route, and target the missing proof interpretation or a derivable equation. A single Iris bijection cannot serve as a transitive equality on names. Composing worlds along a common middle run works at names and sums. Whether this extends through observation, arbitrary source relations, and instantiation is the question for the model. The world-composition strand is taking ten minutes to review the strategy before adding higher types.
+
+## 00:53 Eastern, second hourly review
+
+The dictionary example now has three independent checked verdicts. Every pure PL closing context agrees on the two clients (`Pure/Contexts.v`). A particular FPL context distinguishes the actual wrapped programs (`Operational/ChurchDictionary.v`). The current PL logic cannot derive their equality (`Operational/Control/Countermodel.v.in`, rebuilt in an isolated extension of the semantic realizer machine with first-class continuations). The last result rules out that pair as a counterexample to the roadmap. The generic source run of a Church producer and the admissible control model explain exactly where the two source judgments differ.
+
+The source-proof premise now also suffices for concrete packages at ∃X. X × U(X → Obs), with arbitrary private source types and observer implementations. The more general result for an arbitrary field interface D[X] continues to require a semantic representation invariant for its fields. The original boundary and all source rules are unchanged.
+
+Looking across the whole effort, the proliferation of fragments and auxiliary countermodels now risks displacing the universal proof. I am taking ten minutes, 00:53–01:03 Eastern, to review definitions, dependencies, and stopping conditions for each line of work. New special cases can wait. The mathematical test for the next phase is whether one semantic notion of equality supports both PL logical substitution and target import at a higher-order type. Either half can be checked independently. A complete argument requires both.
+
+### 01:03 Eastern, decision after review
+
+The two pieces will share an explicit model interface. The source side must validate higher-order logical substitution, heterogeneous identity extension, and fixpoint induction. The target side must admit the actual boundary on arbitrary imports. Casting an arbitrary mixed relation into one fixed PER for OSum fails already on booleans. Distinct left, right and mixed payload predicates can validate local case analysis, but their behavior under type substitution and materialization of a generated dictionary remains open. For a particular generated name, closure under complete observation stacks validates exactly the Church law that failed with the archived admissibility rules. This gives a test for any proposed replacement.
+
+Decision: finish the model's general source rules and the source type reindexing, and test a factorization of target programs through one abstract dictionary generator. A further dictionary client will count as a counterexample only with a derivation in PL. A finite scripted control model can test a family of such claims together. No change to the source logic or the operational meaning of case evidence is justified by the results so far.
+
+## 01:53 Eastern, third hourly review
+
+Rocq now validates all 46 current PL proof rules in a concrete Kripke model of translated terms and arbitrary supported target stacks. A world can represent an actual heap of any finite size and a remaining budget of any number of dynamic matches. No extra axioms are needed. The target side admits a uniform, context-preserving factorization through one abstract dynamic type and one Church-encoded method generator. The generator is related in the binary Iris model. Joining this fact to the PER interpretation of source proofs remains open. A precise obstruction to a direct join is that a materialized native Boolean encoder collapses the two inputs under one admissible heterogeneous relation, whereas a concretely matched decoder separates them in the homogeneous domain. The generator returns its methods through Church F, so this argument alone does not decide its behavior at the required type.
+
+Independently, at every open interface the wrapped translations have the same outcomes before the first dynamic match, in every target context. A uniform cast-free boundary adapts the original source program to the actual wrapped translation up to FPL contextual equivalence. Instrumenting an entire native program also preserves and reflects every observation, even if it allocates or extracts payloads under native names. Private administrative allocations only insert gaps in the numbering of live heap names.
+
+Assessment: the work this hour has produced tests of the *general* problem on both sides. It has ruled out a particular replay mechanism with a nested, typed two-key example. The remaining strands have distinct falsifiable targets. I am continuing without a ten-minute reset. The next test is whether real allocation and arbitrary key comparisons can be admitted in the source-proof model, including under impredicative clients. Another is whether one actual payload recovery admits a uniform simulation. For unrestricted tests, the central alternative is a relation on binary worlds that both interprets logical substitution and supports the native generator.
+
+## Last active interval, before 02:53 Eastern
+
+The open characterization now handles arbitrary capturing FPL contexts and arbitrary well-formed source interfaces. Literal conservativity is equivalent to the wrapped goal. All source proofs transfer through the actual wrapper to clients with arbitrary tag-only inspection. For the literal terms, a terminating native run with one successful payload recovery and zero further or failed inspections is matched with that exact count and outcome.
+
+The single-receiver replay proposal fails on a key that carries itself inside a sealed open sum. The impossibility proof covers every schedule. Inheriting the list of pending receivers handles the example. All such scheduled observations reflect to native observations. Arbitrary native coverage and typed realization of all schedules are separate pending steps.
+
+The session was interrupted before the fourth scheduled hourly review and resumed after the 06:53 Eastern deadline. The first three reviews are recorded above, including the ten-minute strategy review after the second. No research or hourly assessments are attributed to the interruption. The closing report and reproducibility checks were prepared upon resumption. The precise open proposition and the checked results are indexed in [the report](README.md).
+
+The final source-only build and the independent ξ example build both exited successfully with Rocq 9.3.0. Comparing the build transcripts to the source tree accounted for all 168 ordinary Rocq modules under Codex. The one-opening and control countermodel builds use their own realizer languages and are reproduced separately in the report. The exact remaining proposition contains no axiom or admitted proof.
+
+## Resumption and fourth active-hour review
+
+The original goal meter recorded 14,749 active seconds when the report was closed. The corrected accounting starts at 07:39:58 Eastern with 14,051 active seconds remaining. An interruption does not consume that balance. The universe of PL proofs, the current wrapper, and the native observation judgment are as before.
+
+At the fourth-hour review I suspended implementation to examine the mathematical reason for the replay failures. Both older replay mechanisms fix one direction of communication, from a producer carrying X to a previously recorded consumer. The example where a key seals a package carrying that key demonstrates that repairing only the schedule can be impossible. Adding a list of recorded consumers repairs that example but leaves an unproved general coverage premise.
+
+### Decision after the ten-minute review
+
+At a native match every particular surviving occurrence of a key comes either from the saved success continuation (including its strict stack) or from the substituted payload. This gives two dual, type-correct ways to transfer X. The receiver can save its continuation and replay the producer, or the producer can save its payload and replay the receiver. Save whichever half contains the requested occurrence. The replay then has exactly one new obligation, to bring the newly armed key to the opposite method, at a strictly shorter native prefix. This argument suggests coverage for arbitrary reentrant payloads with a single pending entry per key. I am testing this general induction and its realizability, with no restriction on the native trace and no change to the user's translation.
+
+## November 23, 08:03 Eastern, unrestricted theorem
+
+The joint build checks `Transfer.ground_characterization`, `Transfer.literal` and `Transfer.wrapped`, all closed under the global context. Following one occurrence through either half of substitution gives the general coverage proof. The public certificate records allocation and inspection information. The two directions of the operational correspondence show that a finite native observation has a certified test and that every answer produced by a certified test reflects to the native evaluator. PL soundness and compatibility with each FPL closing context transport one fixed witness between the endpoints of a PL derivation. The open-interface characterization then gives the requested wrapped conclusion.
+
+The native and script models use the same `PLLogic.deriv`. The build gives the alternative realizers their own namespace. The shared term language, type system, reduction rules, contextual equivalence and wrapper come from the original files. The observational goal has no remaining proof obligation. The stronger internal FPL derivation of §5 of the prelim remains a separate question.
+
+A second source-only build of the theorem passed the standalone `rocq check` on the full dependency graph with Rocq 9.3.0. A concrete proof in PL uses the graph of x ↦ (x,false) to relate two implementations of ∃X. X × U(X → Obs). Instantiating `Transfer.wrapped` gives all-client contextual equivalence of these packages. A separate three-command example checks that one certificate returns either Boolean depending on the sealed payload.

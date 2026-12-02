@@ -1,0 +1,81 @@
+(* Transfer needs only local recognition of each successful target run. The
+   tester and semantic environment may depend on the observed client and
+   outcome. Its success must still imply that same outcome for every client. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Soundness PLRules Translate CtxEquiv Countermodel.
+Import ListNotations.
+
+Fixpoint abstract (Γ : list vty) M :=
+  match Γ with [] => M | A :: Γ' => abstract Γ' (Lam A M) end.
+Fixpoint abstract_type (Γ : list vty) B :=
+  match Γ with [] => B | A :: Γ' => abstract_type Γ' (TArr A B) end.
+
+Definition related Γ M N B := forall η γ γ', GrelP η Γ γ γ' ->
+  Model.tPC (semC B) η (subst_uc γ (erc M)) (subst_uc γ' (erc N)).
+
+Lemma proof_related Γ M N B :
+  Γ ⊢PLc N : B -> Γ ⨾ [] ⨾ [] ⊩ PEqC B M N -> related Γ M N B.
+Proof.
+  intros HN D η γ γ' H.
+  set (empty := fun _ : nat => existT lsem KProp False : {τ : lsk & lsem τ}).
+  assert (dom : GrelP η Γ γ γ).
+  { intros x A E. exact (vdom_l _ _ _ (H x A E)). }
+  pose proof (soundness _ _ _ _ D η γ empty ltac:(intros i; cbn; tauto) dom
+    ltac:(intros [|i] τ Ht; discriminate) ltac:(intros φ [])) as He.
+  apply holds_PEqC in He. exact (cper_trans _ _ _ _ He (fund_comp _ _ _ η γ γ' HN H)).
+Qed.
+
+Lemma abstract_related Γ M N B : related Γ M N B ->
+  related [] (abstract Γ M) (abstract Γ N) (abstract_type Γ B).
+Proof.
+  revert M N B. induction Γ as [|A Γ IH]; intros M N B H; [exact H|apply IH].
+  intros η γ γ' HG v w Hv Hw R.
+  eapply per_expand;
+    [econstructor; [apply US_Beta|constructor]|econstructor; [apply US_Beta|constructor]|].
+  cbn. rewrite !usubst1_up. apply H. apply GrelP_cons; assumption.
+Qed.
+
+Definition test_type Γ B := TArr (TU (abstract_type Γ B)) TObs.
+Definition tested Γ f M := UApp f (UThunk (erc (abstract Γ M))).
+Definition accepts Γ f M := outcome (tested Γ f M) (UHalt UTru).
+
+Lemma test_preserves Γ B M N η f :
+  Model.tPC (semC (test_type Γ B)) η f f -> related Γ M N B ->
+  accepts Γ f M <-> accepts Γ f N.
+Proof.
+  intros F H. pose proof (abstract_related _ _ _ _ H η var_uv var_uv
+    ltac:(intros [|i] A E; discriminate)) as A. rewrite !instId'_uc in A.
+  set (P := Model.tPV (semV (TU (abstract_type Γ B))) η).
+  assert (R : P (UThunk (erc (abstract Γ M))) (UThunk (erc (abstract Γ N)))).
+  { do 2 eexists. split; [reflexivity|split; [reflexivity|exact A]]. }
+  exact (F _ _ (vdom_l _ _ _ R) (vdom_r _ _ _ R) R [] [] empty_stack _ (or_introl eq_refl)).
+Qed.
+
+Inductive result := returned (b : vl) | errored.
+Definition observed o P := match o with returned b => halts P b | errored => errs P end.
+Definition target_run Γ B C o M := observed o (cplug C (WG Γ B (trc M))).
+Definition recognizes Γ B C o M := exists η f,
+  Model.tPC (semC (test_type Γ B)) η f f /\ accepts Γ f M /\
+  forall N, Γ ⊢PLc N : B -> accepts Γ f N -> target_run Γ B C o N.
+Definition finite_cover Γ B :=
+  forall C, ctx_typed FPL C (map trV Γ) (trC B) ->
+  forall o M, Γ ⊢PLc M : B -> target_run Γ B C o M -> recognizes Γ B C o M.
+
+Theorem trace_cover_transfer Γ B M N :
+  Γ ⊢PLc M : B -> Γ ⊢PLc N : B -> Γ ⨾ [] ⨾ [] ⊩ PEqC B M N ->
+  finite_cover Γ B ->
+  map trV Γ ⊢FPL WG Γ B (trc M) ≅ WG Γ B (trc N) : trC B.
+Proof.
+  intros HM HN D cover. pose proof (proof_related _ _ _ _ HN D) as H.
+  split; [apply trW_typed, HM|split; [apply trW_typed, HN|]].
+  intros C HC. assert (O : forall o, target_run Γ B C o M <-> target_run Γ B C o N).
+  { intros o; split; intro E.
+    - destruct (cover C HC o M HM E) as (η & f & F & A & S).
+      apply S; [exact HN|apply (test_preserves _ _ _ _ _ _ F H), A].
+    - destruct (cover C HC o N HN E) as (η & f & F & A & S).
+      apply S; [exact HM|apply (test_preserves _ _ _ _ _ _ F H), A]. }
+  split; [intro b; exact (O (returned b))|exact (O errored)].
+Qed.
+
+Print Assumptions trace_cover_transfer.

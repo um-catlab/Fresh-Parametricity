@@ -1,0 +1,88 @@
+(* Both interpretations use the repository's inductive derivation and its
+   unmodified native context and evaluation relations. Only the interpretation
+   of realizers used to observe the PL derivation is instantiated twice. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import PLLogic CtxEquiv.
+From Revive.FreshParam.Codex Require Import Roadmap.
+From Revive.FreshParam.Codex.Nominal Require Import Replay.
+From Revive.FreshParam.Codex.Operational Require Approximants.
+From Revive.FreshParam.Codex.ScriptReplay Require ControlOps Emission LiteralTransfer.
+Import ListNotations.
+
+Definition recognized (allowed:list bool -> Prop) M o :=
+ exists s, allowed s /\ ControlOps.observes s (Emission.emitC M) (LiteralTransfer.observation_code o).
+Definition ground_characterization allowed :=
+ forall M, FPL ∣ [] ∣ [] ⊢c M : TObs -> forall o, reaches [] M o <-> recognized allowed M o.
+
+Lemma test_congruence allowed G B m n C :
+ Forall (fun A=>plV A=true) G -> plC B=true -> G ⊢PLc m:B -> G ⊢PLc n:B ->
+ G ⨾ [] ⨾ [] ⊩ PEqC B m n -> ctx_typed FPL C G B -> forall o,
+ recognized allowed (cplug C m) o <-> recognized allowed (cplug C n) o.
+Proof.
+ intros HG HB M N D T o.
+ pose proof (LiteralTransfer.source_pair _ _ _ _ HG HB M N D) as E.
+ pose proof (proj1 (LiteralTransfer.contexts _ _ _ _ E) C [] TObs T) as P.
+ split; intros (s & A & H); exists s; split; [exact A| |exact A|];
+ apply (LiteralTransfer.same_scripts _ _ P s o),H.
+Qed.
+
+Lemma same_terminal P Q :
+ FPL ∣ [] ∣ [] ⊢c P : TObs -> FPL ∣ [] ∣ [] ⊢c Q : TObs ->
+ (forall o, reaches [] P o <-> reaches [] Q o) -> same_outcome P Q.
+Proof.
+ intros TP TQ R;split;[intros b|exact (R error)].
+ split;intro H.
+ - destruct (Approximants.halting_boolean _ _ TP H) as [-> | ->];
+   [apply (R yes)|apply (R no)];exact H.
+ - destruct (Approximants.halting_boolean _ _ TQ H) as [-> | ->];
+   [apply (R yes)|apply (R no)];exact H.
+Qed.
+
+Theorem literal_from_characterization allowed : ground_characterization allowed -> literal_conservativity.
+Proof.
+ intros A G B m n HG HB M N D.
+ pose proof (proj2 LiteralTransfer.uplift _ _ _ _ M) as M'.
+ pose proof (proj2 LiteralTransfer.uplift _ _ _ _ N) as N'.
+ split;[exact M'|split;[exact N'|intros C T]].
+ pose proof (proj1 (plug_typed _ _ _ _ M') C [] TObs T) as P.
+ pose proof (proj1 (plug_typed _ _ _ _ N') C [] TObs T) as Q.
+ apply same_terminal;[exact P|exact Q|intro o].
+ rewrite (A _ P o),(A _ Q o).
+ eapply test_congruence;eassumption.
+Qed.
+
+Theorem wrapped_from_characterization allowed : ground_characterization allowed -> wrapped_transfer.
+Proof.
+ intro A;apply roadmap_iff_conservativity.
+ exact (literal_from_characterization _ A).
+Qed.
+Print Assumptions wrapped_from_characterization.
+
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+From Revive.FreshParam.Codex.Logic.Pull Require Completeness.
+
+Definition accepted_bits s := exists commands, certified commands /\ encode commands=s.
+Definition observes_commands m commands o :=
+ ControlOps.observes (encode commands) (Emission.emitC m) (LiteralTransfer.observation_code o).
+
+Definition realization := forall m word z o, FPL ∣ [] ∣ [] ⊢c m:TObs ->
+ certified word -> plays (start m) word z [] -> program z=observation o ->
+ observes_commands m word o.
+Definition reflection := forall m word o, FPL ∣ [] ∣ [] ⊢c m:TObs ->
+ certified word -> observes_commands m word o ->
+ exists z rest, plays (start m) word z rest /\ program z=observation o.
+
+Theorem commands_characterize : realization -> reflection -> ground_characterization accepted_bits.
+Proof.
+ intros Sim Back m T o;split.
+ - intro N;destruct (Completeness.complete m o T N) as (z & Run & End).
+   destruct (schedule_has_script _ _ Run) as (word & W & P).
+   exists (encode word);split;[exists word;auto|exact (Sim m word z o T W P End)].
+ - intros (s & (word & W & <-) & E).
+   destruct (Back _ _ _ T W E) as (z & rest & P & End).
+   exact (native_dialogue _ _ _ _ _ T P W End).
+Qed.
+
+Corollary wrapped_from_commands : realization -> reflection -> wrapped_transfer.
+Proof. intros F R;exact (wrapped_from_characterization _ (commands_characterize F R)). Qed.
+Print Assumptions wrapped_from_commands.

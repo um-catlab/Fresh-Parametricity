@@ -1,0 +1,61 @@
+(* Total extraction on a surface program. Runtime names receive a dummy
+   value in this function. Typing at the empty store excludes that clause. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding Focus Routes Realization Search Reflection PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+
+Fixpoint emitV x := match x with
+ | var_vl i => var_uv i | VTru => UTru | VFls => UFls
+ | VPair x y => UPair (emitV x) (emitV y) | VThunk m => UThunk (emitC m)
+ | VName _ => UTru | VInj a v => packet (emitV a) (emitV v)
+ end
+with emitC m := match m with
+ | Force v => UForce (emitV v) | Lam _ m => ULam (emitC m)
+ | App m x => UApp (emitC m) (emitV x)
+ | TLamV m | TLamC m | TAppV m _ | TAppC m _ => emitC m
+ | RecB v m n => URecB (emitV v) (emitC m) (emitC n)
+ | RecProd v m => URecProd (emitV v) (emitC m)
+ | Halt v => UHalt (emitV v) | Err => UErr | Fix _ m => UFix (emitC m)
+ | New _ m => fresh (emitC m) | RecOSum a p m n => request (emitV a) (emitV p) (emitC m) (emitC n)
+ end.
+Lemma emits :
+ (forall S G x A, FPL ∣ S ∣ G ⊢v x:A -> S = [] -> vr empty x (emitV x)) /\
+ (forall S G m B, FPL ∣ S ∣ G ⊢c m:B -> S = [] -> cr empty m (emitC m)).
+Proof.
+ apply typed_ind;intros;subst;cbn [emitV emitC];try solve [constructor;auto].
+ destruct n;discriminate.
+Qed.
+Lemma source_emission :
+ (forall S G x A, PL ∣ S ∣ G ⊢v x:A -> emitV x=erv x) /\
+ (forall S G m B, PL ∣ S ∣ G ⊢c m:B -> emitC m=erc m).
+Proof. apply typed_ind;intros;try discriminate;cbn;congruence. Qed.
+Lemma emits_ren :
+ (forall v a b g, emitV (ren_vl a b g v)=ren_uv g (emitV v)) /\
+ (forall m a b g, emitC (ren_cm a b g m)=ren_uc g (emitC m)).
+Proof. apply vl_cm_ind;intros;cbn [emitV emitC ren_vl ren_cm ren_uv ren_uc];rewrite ?fresh_ren,?packet_ren,?request_ren;try congruence;try (f_equal;eauto);try eauto. Qed.
+Definition realizes (g:nat->vl) (h:nat->uv) := forall i,emitV (g i)=h i.
+Lemma realizes_up g h : realizes g h -> realizes (up_vl_vl g) (up_uv_uv h).
+Proof. intros H [|i];[reflexivity|]. unfold up_vl_vl,up_uv_uv,funcomp,scons;cbn;now rewrite (proj1 emits_ren),H. Qed.
+Lemma realizes_V g h : realizes g h -> realizes (up_vty_vl g) h.
+Proof. intros H i;unfold up_vty_vl,funcomp;now rewrite (proj1 emits_ren),rinstId'_uv,H. Qed.
+Lemma realizes_C g h : realizes g h -> realizes (up_cty_vl g) h.
+Proof. intros H i;unfold up_cty_vl,funcomp;now rewrite (proj1 emits_ren),rinstId'_uv,H. Qed.
+Lemma emits_sub :
+ (forall v a b g h, realizes g h -> emitV (subst_vl a b g v)=subst_uv h (emitV v)) /\
+ (forall m a b g h, realizes g h -> emitC (subst_cm a b g m)=subst_uc h (emitC m)).
+Proof.
+ apply vl_cm_ind;intros;cbn [emitV emitC subst_vl subst_cm subst_uv subst_uc];rewrite ?fresh_sub,?packet_sub,?request_sub;
+ try solve [reflexivity|apply H|eauto using realizes_up,realizes_V,realizes_C|f_equal;eauto using realizes_up,realizes_V,realizes_C].
+Qed.
+
+Definition at_most_one m o := clean_out [] m o \/ first_hit [] m o.
+Theorem single_opening_test m n o : FPL ∣ [] ∣ [] ⊢c m:TObs -> FPL ∣ [] ∣ [] ⊢c n:TObs ->
+ (forall s, observes s (emitC m) (ans o) -> observes s (emitC n) (ans o)) ->
+ first_hit [] m o -> at_most_one n o.
+Proof.
+ intros T U E H. pose proof (proj2 emits _ _ _ _ T eq_refl) as M.
+ destruct (realize _ _ _ T M H) as (i & b & d & Pos).
+ eapply reflect;[exact U|exact (proj2 emits _ _ _ _ U eq_refl)|apply E,Pos].
+Qed.
+Print Assumptions single_opening_test.

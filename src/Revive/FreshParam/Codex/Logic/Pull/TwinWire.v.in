@@ -1,0 +1,19 @@
+(* Each public operation uses the guards read by the two methods of a key.
+   The continuation bitstream is explicit in these normal forms. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import Reading TwinPackets.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+Definition word op s := match op with
+ | create p => create_word p s
+ | miss p r => recv_word p r (false::s)
+ | pull p r q => recv_word p r (true::true::TwinCommands.wire q++s)
+ | push p q => send_word p (true::true::TwinCommands.wire q++s)
+ | take p => send_word p (true::false::s)
+ | deliver p r => recv_word p r (true::false::s)
+ end.
+Lemma encode_cons op tail : encode (op::tail)=word op (encode tail).
+Proof.
+ destruct op;unfold encode at 1;cbn [map concat];unfold word,bits,to_receiver,to_sender,
+ create_word,recv_word,send_word,generating,sending,receiving;repeat rewrite <-app_assoc;reflexivity.
+Qed.

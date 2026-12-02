@@ -1,0 +1,75 @@
+(* Independent audits of relational allocation and identity extension. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests AuditCommon.
+Import ListNotations.
+Open Scope prop_scope.
+
+Lemma equality_derivable : [] ⨾ [] ⨾ [] ⊩F PEqC TObs left_obs right_obs.
+Proof.
+  pose proof (F_NewRel [] [] [] (var_cty 0) rho TBool TBool (eqR TBool) give give
+    ltac:(intro; ltcF) ltac:(intro; ltcF)
+    ltac:(intro; apply F_AndI; [exact pointed|exact adm])
+    ltac:(ltcF) ltac:(tcF) ltac:(tcF)) as Alloc.
+  match type of Alloc with ?h -> _ =>
+    assert (H : h) by (apply F_AllVI, F_AllVI, F_ImpI;
+      apply (F_NfI _ _ _ _ 6); vm_compute; common (Halt VTru)) end.
+  pose proof (F_NfE _ _ _ _ 6 (Alloc H)) as E. exact E.
+Qed.
+
+Lemma once_true : halts left_obs VTru.
+Proof. eexists; run. Qed.
+Lemma twice_false : halts right_obs VFls.
+Proof. eexists; run. Qed.
+
+Theorem archive_unsound :
+  ([] ⨾ [] ⨾ [] ⊩F PEqC TObs left_obs right_obs) /\
+  ~ ctx_equiv FPL [] left_obs right_obs TObs.
+Proof.
+  split; [apply equality_derivable|]. intros [_ [_ C]].
+  assert (Hctx : ctx_typed FPL CHole [] TObs) by constructor.
+  destruct (C _ Hctx) as [H _].
+  discriminate (halts_det _ _ _ (proj1 (H VTru) once_true) twice_false).
+Qed.
+
+Print Assumptions archive_unsound.
+
+(* Independent derivation using archival target identity extension at an
+   OSum-free type. Here newF is the usual Church operation of Derived.v.
+   The force/thunk redexes are the ones introduced by relCF. *)
+Definition continuation := VThunk (Lam S give).
+Definition replayed := App (Force (VThunk (TAppC (Force (VThunk (newF TBool))) B))) continuation.
+Definition lhs := once (VThunk replayed).
+Definition rhs := twice (VThunk replayed).
+
+Lemma identity_extension_derives : [] ⨾ [] ⨾ [] ⊩F PEqC TObs lhs rhs.
+Proof.
+  assert (H : [] ⨾ [] ⨾ [] ⊩F appC (relCF B eqEnv) (newF TBool) (newF TBool)).
+  { apply (F_IffE2 _ _ _ _ (PEqC B (newF TBool) (newF TBool)));
+      [apply F_IdExtC; [reflexivity|tcF|tcF]|formation|apply F_Refl; tcF]. }
+  normalize H.
+  pose proof (F_AllTCE _ _ _ _ B H) as HC. normalize HC.
+  pose proof (F_AllTCE _ _ _ _ B HC) as HC'. normalize HC'.
+  pose proof (F_AllLE _ _ _ _ _ R HC' ltac:(ltcF)) as HR. normalize HR.
+  pose proof (F_AndI _ _ _ _ _ pointed adm) as Hcomp. normalize Hcomp.
+  pose proof (F_ImpE _ _ _ _ _ HR Hcomp) as Hk.
+  pose proof (F_AllVE _ _ _ _ _ continuation Hk ltac:(tcF)) as Hk'. normalize Hk'.
+  pose proof (F_AllVE _ _ _ _ _ continuation Hk' ltac:(tcF)) as Hk''. normalize Hk''.
+  match type of Hk'' with fderiv _ _ _ (PImp ?pre _) =>
+    assert (Hp : [] ⨾ [] ⨾ [] ⊩F pre) by
+      (apply F_AllVI, F_AllVI, F_ImpI; common (Halt VTru)) end.
+  exact (F_ImpE _ _ _ _ _ Hk'' Hp).
+Qed.
+
+Theorem identity_extension_unsound :
+  ([] ⨾ [] ⨾ [] ⊩F PEqC TObs lhs rhs) /\ ~ ctx_equiv FPL [] lhs rhs TObs.
+Proof.
+  split; [apply identity_extension_derives|]. intros [_ [_ C]].
+  assert (Hctx : ctx_typed FPL CHole [] TObs) by constructor.
+  destruct (C _ Hctx) as [H _].
+  assert (Hl : halts lhs VTru) by (eexists; run).
+  assert (Hr : halts rhs VFls) by (eexists; run).
+  discriminate (halts_det _ _ _ (proj1 (H VTru) Hl) Hr).
+Qed.
+
+Print Assumptions identity_extension_unsound.

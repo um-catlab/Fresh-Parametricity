@@ -1,0 +1,62 @@
+(* Unrestricted precomposition can discard both recursive arguments and
+   return two different constants. This violates bottom membership, which
+   the archive's fixpoint-induction principle demands of every Adm. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests.
+Import ListNotations.
+
+Definition impossible := lam2 TObs TObs
+  (appC (eqR (TU TObs)) (Halt VTru) (Halt VFls)).
+Definition identity := VThunk (Lam (TU TObs) (Force (var_vl 0))).
+
+Lemma assumed_admissible : [] ⨾ [] ⨾ [] ⊩F PAdm TObs TObs impossible.
+Proof.
+  exact (F_Adm2Comp [] [] [] TObs TObs TObs TObs (eqR (TU TObs))
+    (Halt VTru) (Halt VFls) ltac:(tcF) ltac:(tcF) (F_AdmEq [] [] [] TObs)).
+Qed.
+
+Theorem constant_contradiction :
+  ([] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VTru) (Halt VFls)) /\
+  ~ ctx_equiv FPL [] (Halt VTru) (Halt VFls) TObs.
+Proof.
+  split.
+  - pose proof (F_FixInd [] [] [] _ _ _ assumed_admissible) as H.
+    pose proof (F_AllVE _ _ _ _ _ identity H ltac:(tcF)) as H1.
+    pose proof (F_AllVE _ _ _ _ _ identity H1 ltac:(tcF)) as H2.
+    apply (F_NfE _ _ _ _ 12) in H2. vm_compute in H2.
+    eapply F_ImpE; [exact H2|]. apply F_AllVI,F_AllVI,F_ImpI,F_Hyp; left; reflexivity.
+  - intros [_ [_ C]]. destruct (C _ ltac:(apply CT_Hole)) as [H _].
+    assert (L : halts (Halt VTru) VTru) by (exists []; constructor).
+    assert (R : halts (Halt VFls) VFls) by (exists []; constructor).
+    discriminate (halts_det _ _ _ (proj1 (H _) L) R).
+Qed.
+Print Assumptions constant_contradiction.
+
+Definition unequal := LLamV (TU TObs) (PEqC TObs (Halt VTru) (Halt VFls)).
+Definition ignore := VThunk (Lam (TU TObs) (Halt VTru)).
+
+Theorem unary_constant_contradiction : [] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VTru) (Halt VFls).
+Proof.
+  pose proof (F_AdmUEq [] [] [] TObs TObs (Halt VTru) (Halt VFls) ltac:(tcF) ltac:(tcF)) as A.
+  pose proof (F_FixInd [] [] [] _ _ _ A) as H.
+  pose proof (F_AllVE _ _ _ _ _ ignore H ltac:(tcF)) as H1.
+  pose proof (F_AllVE _ _ _ _ _ ignore H1 ltac:(tcF)) as H2.
+  apply (F_NfE _ _ _ _ 16) in H2. vm_compute in H2.
+  match type of H2 with fderiv _ _ _ (PImp ?t _) => assert (inv : [] ⨾ [] ⨾ [] ⊩F t) end.
+  { apply F_AllVI,F_AllVI,F_ImpI.
+    set (bad := PEqC TObs (Halt VTru) (Halt VFls)).
+    change ([TU TObs;TU TObs] ⨾ [] ⨾ [bad ∧ (var_vl 1 =[TU TObs] var_vl 0)] ⊩F
+      bad ∧ PEqC TObs (App (Force ignore) (var_vl 1)) (App (Force ignore) (var_vl 0))).
+    apply F_AndI.
+    - match goal with |- fderiv ?Γ ?Δ (?p :: ?Φ) _ =>
+        exact (F_AndE1 _ _ _ _ _ (F_Hyp Γ Δ (p::Φ) p (or_introl eq_refl)) ltac:(ltcF)) end.
+    - eapply feq_trans with (V := VThunk (Halt VTru)); [|apply feq_sym; [tcF|]|tcF].
+      all: eapply feq_trans with (V := VThunk _);
+        [apply (F_CongApp _ _ _ (TU TObs)); [apply F_BetaU; tcF|tcF]|apply F_BetaLam; tcF|tcF]. }
+  pose proof (F_ImpE _ _ _ _ _ H2 inv) as C.
+  set (f := Fix TObs (App (Force ignore) (var_vl 0))).
+  change ([] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VTru) (Halt VFls) ∧ PEqC TObs f f) in C.
+  exact (F_AndE1 _ _ _ _ _ C ltac:(ltcF)).
+Qed.
+Print Assumptions unary_constant_contradiction.

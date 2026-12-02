@@ -1,0 +1,94 @@
+(* The proposed goodness of arbitrary wrapped imports at F X. The source
+   value variable X is instantiated at the target type Case Bool with its
+   ordinary equality PER. The imported F X generates a fresh case. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HAdm AuditCommon OblTests.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition X0 := var_vty 0.
+Definition uenv := HEnv (fun _ => S) (fun _ => S)
+  (fun _ => eqR S) (fun _ => eqR S) (fun _ => eqR S)
+  (fun _ => TObs) (fun _ => TObs) (fun _ => eqR (TU TObs))
+  (fun _ => eqR (TU TObs)) (fun _ => eqR (TU TObs)).
+Definition E := eqR (TU B).
+Definition mixed := hconsC uenv B B E E R.
+Definition cont := VThunk (Lam S give).
+
+Definition imported := subst_cm (fun _ => S) (fun _ => TObs)
+  (scons (VThunk (newF TBool)) var_vl) (Wc (FTy X0) (Force (var_vl 0))).
+Definition good := appC (Hc (FTy X0) uenv) imported imported.
+Definition apply_import := App (Force (VThunk (TAppC (Force (VThunk imported)) B))) cont.
+Definition first := once (VThunk apply_import).
+Definition second := twice (VThunk apply_import).
+
+Lemma types_imported : [] ⊢Fc imported : B.
+Proof. tcF. Qed.
+
+Lemma endpoint : [] ⨾ [] ⨾ [] ⊩F PERC B E.
+Proof. apply F_AndI; [apply eqR_PER|apply CRelOK_eqR]. Qed.
+
+Lemma mixed_respects : [] ⨾ [] ⨾ [] ⊩F Resp (TU B) (TU B) E E R.
+Proof.
+  unfold Resp. apply F_AllVI, F_ImpI, F_AllVI, F_ImpI, F_ImpI,
+    F_AllVI, F_ImpI, F_AllVI, F_ImpI, F_ImpI.
+  apply F_AndI; apply F_ImpI.
+  all: change (lift_vln 4 R) with R.
+  - eapply (rel_subst_l _ _ _ R (TU B) (TU B) (var_vl 3)); [ltcF|tcF| |].
+    + eapply F_conv; [|apply eqR_conv]; apply F_Hyp; vm_compute; tauto.
+    + eapply (rel_subst_r _ _ _ R (TU B) (TU B) (var_vl 3) (var_vl 1)); [ltcF|tcF| |apply F_hyp0].
+      eapply F_conv; [|apply eqR_conv]; apply F_Hyp; vm_compute; tauto.
+  - eapply (rel_subst_l _ _ _ R (TU B) (TU B) (var_vl 2)); [ltcF|tcF| |].
+    + apply feq_sym; [tcF|]. eapply F_conv; [|apply eqR_conv]; apply F_Hyp; vm_compute; tauto.
+    + eapply (rel_subst_r _ _ _ R (TU B) (TU B) (var_vl 2) (var_vl 0)); [ltcF|tcF| |apply F_hyp0].
+      apply feq_sym; [tcF|]. eapply F_conv; [|apply eqR_conv]; apply F_Hyp; vm_compute; tauto.
+Qed.
+
+Lemma mixed_admissible : [] ⨾ [] ⨾ [] ⊩F CRelOK B B E E R.
+Proof.
+  apply F_AndI; [apply pointed|]. unfold restr.
+  eapply F_Adm2Resp; [exact adm|].
+  apply F_AndI; apply F_ImpI.
+  - apply F_AndI; [|apply F_AndI].
+    + apply (F_NfI _ _ _ _ 6); vm_compute. apply F_Refl; tcF.
+    + apply (F_NfI _ _ _ _ 6); vm_compute. apply F_Refl; tcF.
+    + apply (F_NfI _ _ _ _ 8); vm_compute. match goal with |- fderiv ?G ?D (?p::?P) _ => exact (F_NfE G D (p::P) p 8 (F_hyp0 G D P p)) end.
+  - match goal with |- fderiv ?G ?D (?h::?P) _ =>
+      pose proof (F_AndE2 _ _ _ _ _ (F_hyp0 G D P h) ltac:(ltcF)) as HR;
+      pose proof (F_AndE2 _ _ _ _ _ HR ltac:(ltcF)) as HS end.
+    apply (F_NfI _ _ _ _ 8). exact (F_NfE _ _ _ _ 8 HS).
+Qed.
+
+Lemma good_would_equalize : [] ⨾ [] ⨾ [] ⊩F good -> [] ⨾ [] ⨾ [] ⊩F PEqC TObs first second.
+Proof.
+  intros G.
+  pose proof (HAllC_E [] [] [] uenv _ (VThunk imported) (VThunk imported) B B E E R
+    G ltac:(ltcF) ltac:(ltcF) ltac:(ltcF) endpoint endpoint mixed_respects mixed_admissible) as H.
+  set (Y := TU (TArr (var_vty 0) (var_cty 0))).
+  set (t := VThunk (TAppC (Force (VThunk imported)) B)).
+  change ([] ⨾ [] ⨾ [] ⊩F app2 (Hc (TArr Y (var_cty 0)) mixed) t t) in H.
+  assert (HC : [] ⨾ [] ⨾ [] ⊩F app2 (Hv Y mixed) cont cont).
+  { apply HArr_I. apply (F_NfI _ _ _ _ 8). vm_compute. common (Halt VTru). }
+  assert (HD : [] ⨾ [] ⨾ [] ⊩F app2 (Hv Y (hdL mixed)) cont cont).
+  { apply HArr_I. apply (F_NfI _ _ _ _ 8). vm_compute.
+    match goal with |- fderiv ?Γ ?Δ (?p::?P) _ =>
+      pose proof (F_NfE Γ Δ (p::P) p 4 (F_hyp0 Γ Δ P p)) as Eq;
+      exact (F_Subst Γ Δ (p::P) S (var_vl 1) (var_vl 0)
+        (PEqC B (App (Force cont) (var_vl 2)) (App (Force cont) (var_vl 0)))
+        ltac:(ltcF) Eq ltac:(apply F_Refl; tcF)) end. }
+  pose proof (HArr_E [] [] [] mixed Y (var_cty 0) t t cont cont H HD HD HC ltac:(tcF) ltac:(tcF)) as Q.
+  normalize Q. exact Q.
+Qed.
+
+Theorem goodness_contradicts_ground_adequacy :
+  ([] ⨾ [] ⨾ [] ⊩F good -> [] ⨾ [] ⨾ [] ⊩F PEqC TObs first second) /\
+  ~ ctx_equiv FPL [] first second TObs.
+Proof.
+  split; [apply good_would_equalize|]. intros [_ [_ C]].
+  destruct (C _ ltac:(apply CT_Hole)) as [H _].
+  assert (L : halts first VTru) by (eexists; run).
+  assert (D : halts second VFls) by (eexists; run).
+  discriminate (halts_det _ _ _ (proj1 (H _) L) D).
+Qed.
+Print Assumptions goodness_contradicts_ground_adequacy.

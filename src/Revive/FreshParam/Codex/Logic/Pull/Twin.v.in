@@ -1,0 +1,46 @@
+(* Both directions of typed communication at one generative invocation.
+   A pull installs an escape accepting X on the next encoder. A push
+   installs a Church return closing over X on the next decoder. Each
+   restart runs the creation continuation with one fresh physical label. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Protocol Dispatcher ControlTyped Scripted Soundness PLRules Derived.
+Import ListNotations.
+Definition X := var_vty 0.
+Definition Q := var_cty 0.
+Definition outbox := TU (TArr X (TAllC Q)).
+Definition inbox := TU (FTy X).
+Definition empty_out := VThunk (Lam X (TLamC (void Q))).
+Definition empty_in := VThunk (TLamC (Lam (TU (TArr X Q)) (void Q))).
+Definition send_push := bind guard Q (scan 10)
+ (App (TAppC (force_at 8) Q)
+   (VThunk (App (App (App (force_at 6) (var_vl 0)) empty_out) (VThunk (ret X (var_vl 2)))))).
+Definition send_tail := pick 10 Q (App (force_at 0) (var_vl 4))
+  (pick 10 Q (TAppC (App (force_at 3) (var_vl 1)) Q) send_push).
+Definition send_body := prefix 10 send_bits Q (check_label 4 Q send_tail).
+Definition transmit := VThunk (Lam X (TLamC (Lam (TU (TArr guard Q)) send_body))).
+
+(* [x, stop, fresh, no, yes, sender, inbox, outbox, label, loop, ...] *)
+Definition pending := VThunk (Lam X (TLamC
+ (App (TAppC (force_at 1) Q) (VThunk (App (force_at 4) (var_vl 0)))))).
+Definition reenter := App (TAppC (force_at 10) Q)
+   (VThunk (App (App (App (force_at 8) (var_vl 1)) pending) empty_in)).
+Definition recv_pull := bind guard Q (scan 11)
+ (App (TAppC (force_at 11) Q) (VThunk (Lam (escapeTy Q) reenter))).
+Definition recv_tail := pick 11 Q (force_at 0)
+ (pick 11 Q (App (TAppC (force_at 3) Q) (var_vl 1)) recv_pull).
+Definition recv_body := prefix 11 receive_bits Q (check_label 5 Q (check_label 2 Q recv_tail)).
+Definition receive := VThunk (Lam guard (TLamC (Lam (TU (TArr X Q)) (Lam (TU Q) recv_body)))).
+Definition invoke := Fix (TArr guard (TArr outbox (TArr inbox Q))) (Lam guard (Lam outbox (Lam inbox
+  (App (force_at 6) (VPair transmit receive))))).
+Definition first := App (App (App invoke (var_vl 0)) empty_out) empty_in.
+Definition boot := prefix 3 create_bits Q (bind guard Q (scan 3) first).
+Definition capture_start := App (TAppC (force_at 1) Q) (VThunk (Lam (escapeTy Q) boot)).
+Definition allocator := VThunk (TLamV (TLamC
+  (Lam (TU (TArr (dictionary X guard) Q)) capture_start))).
+Lemma allocator_typed : [controlTy;chooseTy] ⊢PLv allocator : allocate guard.
+Proof. tc. Qed.
+Definition actual := subst_uv effects (erv allocator).
+Theorem actual_typed η : vdom (Model.tPV (semV (allocate guard)) η) actual.
+Proof. exact (fund_val _ _ _ η effects effects allocator_typed (effects_typed η)). Qed.
+Print Assumptions actual_typed.

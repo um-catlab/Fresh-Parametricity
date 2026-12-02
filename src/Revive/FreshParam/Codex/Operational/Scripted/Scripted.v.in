@@ -1,0 +1,186 @@
+(* Parametrically typed operations for finite-script interaction with a
+   reentrant client. The table is a pure lookup function Y -> F X.
+   Its keys come from the supplied sampler, its equality from the caller.
+   Registration reenters the original client with a larger table. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import ControlTyped Soundness Derived PLRules.
+From Revive.FreshParam.Codex.Operational Require Import ChurchDictionary TwoInputs.
+Import ListNotations.
+
+Definition chooseTy := TU (TAllC (TArr (TU (var_cty 0)) (TArr (TU (var_cty 0)) (var_cty 0)))).
+Definition chooser := ULam (ULam (UChoose (UForce (var_uv 1)) (UForce (var_uv 0)))).
+Definition choice := UThunk chooser.
+
+Lemma observed_choice k l r s o :
+  outcome (plug k (UApp (UApp chooser (UThunk l)) (UThunk r))) (s,o) <->
+  outcome (plug k (select s l r)) (advance s,o).
+Proof.
+  unfold chooser. rewrite (pure_prefix _ _ (plug_step k _ _ (US_App _ _ _ (US_Beta _ _)))).
+  cbn [usubst1 subst_uc subst_uv up_uv_uv]. rewrite (pure_prefix _ _ (plug_step k _ _ (US_Beta _ _))).
+  cbn [usubst1 subst_uc subst_uv up_uv_uv]. unfold usubst1. cbn.
+  rewrite renSubst_uc, (idSubst_uc _ (fun n => eq_refl)). change (observes s (plug k (UChoose (UForce (UThunk l)) (UForce (UThunk r)))) o <-> observes (advance s) (plug k (select s l r)) o).
+  rewrite (choose_prefix _ _ _ (choice_at s k _ _ (choose_head _ _ _ _))).
+  unfold select. destruct (hd false s); apply (pure_prefix _ _ (plug_step k _ _ (US_Force _)) (advance s,o)).
+Qed.
+
+Lemma choose_in_domain (P : CPER) l r : P l l -> P r r ->
+  P (UApp (UApp chooser (UThunk l)) (UThunk r)) (UApp (UApp chooser (UThunk l)) (UThunk r)).
+Proof.
+  intros L R. apply cper_closed. intros k k' K [s o] O.
+  rewrite !observed_choice. apply (K (select s l r) (select s l r) ltac:(unfold select; destruct (hd false s); assumption) (advance s,o) O).
+Qed.
+
+Lemma choice_typed η : vdom (Model.tPV (semV chooseTy) η) choice.
+Proof.
+  exists chooser,chooser. split; [reflexivity|]. split; [reflexivity|].
+  intros P Q R HR HC l l' L L' (m & m' & -> & -> & M) r r' D D' (n & n' & -> & -> & N).
+  destruct L as (x & x' & E & F & L). injection E as <-. injection F as <-.
+  destruct L' as (x & x' & E & F & L'). injection E as <-. injection F as <-.
+  destruct D as (x & x' & E & F & D). injection E as <-. injection F as <-.
+  destruct D' as (x & x' & E & F & D'). injection E as <-. injection F as <-.
+  apply HC; [apply choose_in_domain; assumption|apply choose_in_domain; assumption|].
+  intros k k' [_ [_ K]] [s o] O. rewrite !observed_choice.
+  apply (K (select s m n) (select s m' n') ltac:(unfold select; destruct (hd false s); assumption) (advance s,o) O).
+Qed.
+
+Definition keyEqTy Y := TU (TArr Y (TArr Y (FTy TBool))).
+Definition templateTy := TU (TAllV (TArr (keyEqTy (var_vty 0))
+  (TArr (TU (FTy (var_vty 0))) (provider (var_vty 0))))).
+
+Local Definition X := var_vty 0.
+Local Definition Y := var_vty 1.
+Local Definition R := var_cty 0.
+Local Definition use_var i := Force (var_vl i).
+Definition pick i A l r := App (App (TAppC (use_var i) A) (VThunk l)) (VThunk r).
+
+(* At entry: key, inner continuation, x, prior lookup, recursion,
+   escape, client, sampler, equality, control, choice. *)
+Definition install := VThunk (Lam Y
+  (bind TBool (FTy X) (App (App (use_var 9) (var_vl 1)) (var_vl 0))
+    (RecB (var_vl 0) (ret X (var_vl 4)) (App (use_var 5) (var_vl 1))))).
+
+(* At entry: prior lookup, recursion, escape, client, sampler, equality,
+   control, choice. On the right branch, escape the inner answer type. *)
+Definition table_encoder := VThunk (Lam X (TLamC (Lam (TU (TArr Y R))
+  (pick 9 R
+    (bind Y R (use_var 6) (App (use_var 1) (var_vl 0)))
+    (bind Y R (use_var 6) (App (TAppC (use_var 5) R)
+        (VThunk (App (use_var 4) install)))))))).
+
+Definition no_lookup := VThunk (Lam Y (Fix (FTy X) (use_var 0))).
+Definition replay_loop := Fix (TArr (converter Y X) R) (Lam (converter Y X)
+  (App (use_var 3) (VPair table_encoder (var_vl 0)))).
+Definition table_template := VThunk (TLamV (Lam (keyEqTy (var_vty 0)) (Lam (TU (FTy (var_vty 0)))
+  (TLamV (TLamC (Lam (TU (TArr (dict X Y) R))
+    (App (TAppC (use_var 3) R) (VThunk (Lam (escapeTy R)
+      (App replay_loop no_lookup)))))))))).
+
+Lemma table_template_typed : [controlTy; chooseTy] ⊢PLv table_template : templateTy.
+Proof. tc. Qed.
+
+(* A finite key set with two elements. The same template accepts other key
+   sets, provided with their own typed equality and sampler. *)
+Definition boolEq := VThunk (Lam TBool (Lam TBool
+  (RecB (var_vl 1) (ret TBool (var_vl 0))
+    (RecB (var_vl 0) (ret TBool VFls) (ret TBool VTru))))).
+Definition sampleBool := VThunk (pick 1 (FTy TBool) (ret TBool VFls) (ret TBool VTru)).
+Definition table_bool := VThunk (App (App (TAppV (Force table_template) TBool) boolEq) sampleBool).
+Lemma table_bool_typed : [controlTy; chooseTy] ⊢PLv table_bool : TU (provider TBool).
+Proof. tc. Qed.
+
+Definition carrier := PEnv (fun _ => boolPER) (fun _ => obsC).
+Definition blank : nat -> uv := fun _ => UTru.
+Definition effects := scons control (scons choice blank).
+Definition supplier := subst_uv effects (erv table_bool).
+Lemma effects_typed η : GrelP η [controlTy; chooseTy] effects effects.
+Proof.
+  apply GrelP_cons; [apply GrelP_cons; [intros [|i] A E; discriminate|apply choice_typed]|apply control_typed].
+Qed.
+Lemma supplier_semantic η : vdom (Model.tPV (semV (TU (provider TBool))) η) supplier.
+Proof. exact (fund_val _ _ _ η effects effects table_bool_typed (effects_typed η)). Qed.
+
+Definition test b := UApp (subst_uc blank (erc (pair_test b))) supplier.
+Definition branch_script := [true; true; false; true; true; false; false; true; false; false].
+(* Register(true,true), send(true), register(false,false), send(true), send(false).
+   The first Boolean selects register/send; the second selects a fresh key. *)
+
+Fixpoint next (s : list bool) (k : list uv) (m : uc) : option (list bool * uc) :=
+  match m with
+  | UApp f v => next s (v::k) f
+  | UForce (UThunk n) => Some (s,plug k n)
+  | ULam n => match k with [] => None | v :: h => Some (s,plug h (usubst1 n v)) end
+  | URecB UTru n _ => Some (s,plug k n)
+  | URecB UFls _ n => Some (s,plug k n)
+  | URecProd (UPair u v) n => Some (s,plug k (usubst2 n u v))
+  | UFix n => Some (s,plug k (usubst1 n (UThunk (UFix n))))
+  | UFixN (S t) n => Some (s,plug k (usubst1 n (UThunk (UFixN t n))))
+  | UFixN 0 n => Some (s,plug k (UFixN 0 n))
+  | UErr => match k with [] => None | v :: h => Some (s,plug h UErr) end
+  | UCatch n => Some (s,plug k (usubst1 n (escape k)))
+  | UAbort n => Some (s,n)
+  | UChoose l r => match s with [] => None | b :: tail => Some (tail, plug k (if b then r else l)) end
+  | _ => None end.
+
+
+Inductive step : list bool -> uc -> list bool -> uc -> Prop :=
+| step_pure s m n : m ⤳ n -> step s m s n
+| step_control s m n : transfer [] m n -> step s m s n
+| step_choose b tail m n : choose (b::tail) [] m n -> step (b::tail) m tail n.
+
+Lemma next_sound s k m s' n : next s k m = Some (s',n) -> step s (plug k m) s' n.
+Proof.
+  revert k s' n. induction m; intros k s' y E; cbn in E;
+    repeat match type of E with
+      | context [match ?x with _ => _ end] => destruct x eqn:?
+      end; try discriminate; try solve [injection E as <- <-; apply step_pure; cbn [plug]; apply plug_step; constructor].
+  - exact (IHm (u::k) _ _ E).
+  - injection E as <- <-. apply step_control, transfer_at, take_stack.
+  - injection E as <- <-. apply step_control, transfer_at, discard_stack.
+  - injection E as <- <-. apply step_choose, choice_at. exact (choose_head _ _ _ _).
+  - injection E as <- <-. apply step_choose, choice_at. exact (choose_head _ _ _ _).
+Qed.
+
+Lemma step_preserves s m s' n : step s m s' n -> forall o, observes s m o <-> observes s' n o.
+Proof.
+  intros E o; inversion E; subst; [apply (pure_prefix _ _ H (_,o))|apply (jump_prefix _ _ H (_,o))|eapply choose_prefix; exact H].
+Qed.
+Fixpoint execute fuel s m :=
+  match fuel with
+  | 0 => (s,m)
+  | S n => match next s [] m with Some (s',m') => execute n s' m' | None => (s,m) end end.
+Lemma execute_sound fuel s m s' n :
+  execute fuel s m = (s',n) -> forall o, observes s m o <-> observes s' n o.
+Proof.
+  revert s m. induction fuel; intros s m E o; cbn in E.
+  - injection E as -> ->; reflexivity.
+  - destruct (next s [] m) as [[s1 m1]|] eqn:F.
+    + rewrite (step_preserves _ _ _ _ (next_sound _ _ _ _ _ F) o); apply IHfuel, E.
+    + injection E as -> ->; reflexivity.
+Qed.
+
+Lemma actual_runs : execute 500 branch_script (test VTru) = ([],UHalt UTru) /\
+                    execute 500 branch_script (test VFls) = ([],UHalt UFls).
+Proof. vm_compute. split; reflexivity. Qed.
+
+Lemma halting_after fuel s m s' o : execute fuel s m = (s',o) -> uterm o -> observes s m o.
+Proof. intros E O. apply (execute_sound _ _ _ _ _ E); exists 0; constructor; assumption. Qed.
+Theorem two_input_equation_not_derivable :
+  ~ ([] ⨾ [] ⨾ [] ⊩ PEqC interface (pair_test VTru) (pair_test VFls)).
+Proof.
+  intro D. set (empty := fun _ : nat => existT lsem KProp False : {τ : lsk & lsem τ}).
+  pose proof (D_CongTAppV [] [] [] _ _ _ TBool D eq_refl) as Dinst.
+  change ([] ⨾ [] ⨾ [] ⊩ PEqC (TArr (TU (provider TBool)) TObs)
+    (TAppV (pair_test VTru) TBool) (TAppV (pair_test VFls) TBool)) in Dinst.
+  pose proof (soundness _ _ _ _ Dinst carrier blank empty
+    ltac:(intros i; cbn; tauto) ltac:(intros [|i] a H; discriminate)
+    ltac:(intros [|i] τ H; discriminate) ltac:(intros φ [])) as H.
+  apply holds_PEqC in H.
+  pose proof (supplier_semantic carrier) as S.
+  specialize (H supplier supplier S S S [] [] empty_stack (branch_script,UHalt UTru) (or_introl eq_refl)).
+  destruct actual_runs as [E F].
+  pose proof (halting_after _ _ _ _ _ E (UT_Halt _)) as T.
+  pose proof (halting_after _ _ _ _ _ F (UT_Halt _)) as U.
+  discriminate (outcome_unique _ _ _ (proj1 H T) _ U).
+Qed.
+Print Assumptions two_input_equation_not_derivable.

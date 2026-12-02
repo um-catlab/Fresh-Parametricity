@@ -1,0 +1,179 @@
+(* Open finite prefixes validated by symbolic execution remain valid
+   after arbitrary closing substitutions and before any remaining script. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Scripted ControlTyped Soundness PLRules Derived.
+From Revive.FreshParam.Codex.Operational Require Import ChurchDictionary.
+Import ListNotations.
+
+Lemma subst_inst σ m v : subst_uc σ (usubst1 m v) = usubst1 (subst_uc (up_uv_uv σ) m) (subst_uv σ v).
+Proof. rewrite usubst1_up. unfold usubst1. rewrite substSubst_uc. apply ext_uc. intros [|i]; reflexivity. Qed.
+Lemma subst_inst2 σ m v w : subst_uc σ (usubst2 m v w) =
+  usubst2 (subst_uc (up_uv_uv (up_uv_uv σ)) m) (subst_uv σ v) (subst_uv σ w).
+Proof. rewrite usubst2_up. unfold usubst2. rewrite substSubst_uc. apply ext_uc. intros [|[|i]]; reflexivity. Qed.
+
+Lemma subst_pure σ m n : m ⤳ n -> subst_uc σ m ⤳ subst_uc σ n.
+Proof. induction 1; cbn; rewrite ?subst_inst, ?subst_inst2; constructor; assumption. Qed.
+
+Lemma subst_escape σ k : subst_uv σ (escape k) = escape (map (subst_uv σ) k).
+Proof.
+  unfold escape. cbn. f_equal; f_equal; f_equal. rewrite subst_plug, !map_map.
+  f_equal. apply map_ext. intros v. unfold funcomp. rewrite renSubst_uv, substRen_uv. apply ext_uv. intros i. reflexivity.
+Qed.
+Lemma subst_transfer σ k m n : transfer k m n ->
+  transfer (map (subst_uv σ) k) (subst_uc σ m) (subst_uc σ n).
+Proof. induction 1; cbn; rewrite ?subst_plug, ?subst_inst, ?subst_escape; constructor; assumption. Qed.
+Lemma subst_choice σ b tail t k m n : choose (b::tail) k m n ->
+  choose (b::tail++t) (map (subst_uv σ) k) (subst_uc σ m) (subst_uc σ n).
+Proof.
+  induction 1; cbn; rewrite ?subst_plug.
+  - unfold select. cbn. destruct b; constructor.
+  - apply choose_under, IHchoose.
+Qed.
+Lemma subst_step σ tail s m s' n : Scripted.step s m s' n ->
+  Scripted.step (s++tail) (subst_uc σ m) (s'++tail) (subst_uc σ n).
+Proof.
+  intros E. inversion E; subst.
+  - apply step_pure, subst_pure, H.
+  - apply step_control. exact (subst_transfer σ _ _ _ H).
+  - apply step_choose. exact (subst_choice σ _ _ _ _ _ _ H).
+Qed.
+Definition prefix script m n := forall σ tail o,
+  observes (script ++ tail) (subst_uc σ m) o <-> observes tail (subst_uc σ n) o.
+
+Lemma checked_prefix fuel script m n : execute fuel script m = ([],n) -> prefix script m n.
+Proof.
+  unfold prefix. revert script m. induction fuel; intros script m E σ tail o; cbn in E.
+  - injection E as -> ->. reflexivity.
+  - destruct (next script [] m) as [[s' m']|] eqn:N.
+    + rewrite (step_preserves _ _ _ _ (subst_step σ tail _ _ _ _ (next_sound _ _ _ _ _ N)) o).
+      apply IHfuel, E.
+    + injection E as -> ->. reflexivity.
+Qed.
+
+Definition call f x := UApp (UForce f) x.
+Definition call2 f x k := UApp (call f x) k.
+Definition kw (b : bool) := if b then UTru else UFls.
+Definition eqv := subst_uv effects (erv boolEq).
+Definition sample := subst_uv effects (erv sampleBool).
+Definition before k := scons (escape []) (scons k (scons sample (scons eqv effects))).
+Definition loop k := UThunk (subst_uc (before k) (erc replay_loop)).
+Definition environment k d := scons d (scons (loop k) (before k)).
+Definition encode k d := subst_uv (environment k d) (erv table_encoder).
+Definition dictionary k d := UPair (encode k d) d.
+Definition invoke k d := call k (dictionary k d).
+Definition nothing := erv no_lookup.
+Definition extend d b x :=
+  subst_uv (scons (kw b) (scons UTru (scons x
+    (scons d (scons UTru (scons UTru (scons UTru (scons sample (scons eqv effects)))))))))
+    (erv install).
+
+(* All metavariables below are represented by distinct free value variables.
+   [prefix] quantifies arbitrary substitutions for all of them. *)
+Local Definition k := var_uv 0.
+Local Definition d := var_uv 1.
+Local Definition x := var_uv 2.
+Local Definition h := var_uv 3.
+
+Lemma startup : prefix [] (call supplier k) (invoke k nothing).
+Proof. apply (checked_prefix 100). vm_compute. reflexivity. Qed.
+
+Lemma deliver b : prefix [false;b] (call2 (encode k d) x h) (call h (kw b)).
+Proof. apply (checked_prefix 100); destruct b; vm_compute; reflexivity. Qed.
+Lemma register b : prefix [true;b] (call2 (encode k d) x h) (invoke k (extend d b x)).
+Proof. apply (checked_prefix 100); destruct b; vm_compute; reflexivity. Qed.
+Lemma lookup b b' : prefix [] (call2 (extend d b x) (kw b') h)
+   (if Bool.eqb b b' then call h x else call2 d (kw b') h).
+Proof. apply (checked_prefix 100); destruct b,b'; vm_compute; reflexivity. Qed.
+
+Lemma subst_before σ k i : subst_uv σ (before k i) = before (subst_uv σ k) i.
+Proof. destruct i as [|[|[|[|[|[|i]]]]]]; reflexivity. Qed.
+Lemma subst_loop σ k : subst_uv σ (loop k) = loop (subst_uv σ k).
+Proof.
+  unfold loop. cbn [subst_uv]. f_equal. rewrite substSubst_uc. apply ext_uc, subst_before.
+Qed.
+Lemma subst_encoder σ k d : subst_uv σ (encode k d) = encode (subst_uv σ k) (subst_uv σ d).
+Proof.
+  unfold encode. rewrite substSubst_uv. apply ext_uv. intros [|[|i]]; [reflexivity|apply subst_loop|apply subst_before].
+Qed.
+Lemma subst_extend σ d b x : subst_uv σ (extend d b x) = extend (subst_uv σ d) b (subst_uv σ x).
+Proof.
+  unfold extend. rewrite substSubst_uv. apply ext_uv. intros [|[|[|[|[|[|[|[|[|[|[|i]]]]]]]]]]]; destruct b; reflexivity.
+Qed.
+Lemma subst_invoke σ k d : subst_uc σ (invoke k d) = invoke (subst_uv σ k) (subst_uv σ d).
+Proof. unfold invoke,call,dictionary. cbn [subst_uc subst_uv]. rewrite subst_encoder. reflexivity. Qed.
+
+Definition substitution a b c d := scons a (scons b (scons c (scons d var_uv))).
+Lemma initial_observations client tail o :
+  observes tail (call supplier client) o <-> observes tail (invoke client nothing) o.
+Proof.
+  pose proof (startup (substitution client UTru UTru UTru) tail o) as E.
+  rewrite subst_invoke in E. exact E.
+Qed.
+Lemma send_observations client table arg cont b tail o :
+  observes (false::b::tail) (call2 (encode client table) arg cont) o <-> observes tail (call cont (kw b)) o.
+Proof.
+  pose proof (deliver b (substitution client table arg cont) tail o) as E.
+  cbn [call2 call subst_uv subst_uc] in E. rewrite subst_encoder in E. destruct b; exact E.
+Qed.
+Lemma keep_observations client table arg cont b tail o :
+  observes (true::b::tail) (call2 (encode client table) arg cont) o <-> observes tail (invoke client (extend table b arg)) o.
+Proof.
+  pose proof (register b (substitution client table arg cont) tail o) as E.
+  rewrite subst_invoke, subst_extend in E. cbn [call2 call subst_uv subst_uc] in E. rewrite subst_encoder in E. exact E.
+Qed.
+Lemma get_observations d b x b' h tail o :
+  observes tail (call2 (extend d b x) (kw b') h) o <->
+  observes tail (if Bool.eqb b b' then call h x else call2 d (kw b') h) o.
+Proof.
+  pose proof (lookup b b' (substitution UTru d x h) tail o) as E.
+  cbn [call2 call subst_uv subst_uc] in E. rewrite subst_extend in E. destruct b,b'; exact E.
+Qed.
+
+Definition table := list (bool * uv).
+Fixpoint lookup_value (t : table) (key : bool) :=
+  match t with
+  | [] => None
+  | (b,x) :: rest => if Bool.eqb b key then Some x else lookup_value rest key end.
+Fixpoint compile_table (t : table) :=
+  match t with [] => nothing | (b,x)::t' => extend (compile_table t') b x end.
+Lemma found_observations t key x h tail o : lookup_value t key = Some x ->
+  observes tail (call2 (compile_table t) (kw key) h) o <-> observes tail (call h x) o.
+Proof.
+  induction t as [|[b v] t IH]; cbn [lookup_value compile_table]; [discriminate|].
+  rewrite get_observations. destruct (Bool.eqb b key); [intros [= ->]; reflexivity|apply IH].
+Qed.
+
+(* A dialogue describes an arbitrary client interacting with the compiled
+   finite table. A delivery answers immediately. A registration restarts
+   the entire client, including its original continuation. A read may
+   use any recorded key. Between requests the client performs ordinary
+   untyped CBPV computation, including higher-order calls and recursion. *)
+Inductive dialogue (client : uv) : table -> uc -> list bool -> uc -> Prop :=
+| finish t m : dialogue client t m [] m
+| internal t m n script final : m ⤳* n -> dialogue client t n script final ->
+    dialogue client t m script final
+| send t x h b script final : dialogue client t (call h (kw b)) script final ->
+    dialogue client t (call2 (encode client (compile_table t)) x h) (false::b::script) final
+| keep t x h b script final :
+    dialogue client ((b,x)::t) (invoke client (compile_table ((b,x)::t))) script final ->
+    dialogue client t (call2 (encode client (compile_table t)) x h) (true::b::script) final
+| read_key t b h x script final : lookup_value t b = Some x ->
+    dialogue client t (call h x) script final ->
+    dialogue client t (call2 (compile_table t) (kw b) h) script final.
+
+Lemma dialogue_sound client t m script n : dialogue client t m script n -> forall tail o,
+  observes (script ++ tail) m o <-> observes tail n o.
+Proof.
+  induction 1; intros tail o; cbn [app].
+  - reflexivity.
+  - rewrite (pure_prefixes _ _ H (script++tail,o)). apply IHdialogue.
+  - rewrite send_observations. apply IHdialogue.
+  - rewrite keep_observations. apply IHdialogue.
+  - rewrite (found_observations _ _ _ _ _ _ H). apply IHdialogue.
+Qed.
+Theorem finite_registration_dialogue client script n :
+  dialogue client [] (invoke client nothing) script n -> forall tail o,
+  observes (script ++ tail) (call supplier client) o <-> observes tail n o.
+Proof. intros D tail o. rewrite initial_observations. exact (dialogue_sound _ _ _ _ _ D tail o). Qed.
+Print Assumptions finite_registration_dialogue.

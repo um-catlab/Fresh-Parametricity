@@ -1,0 +1,42 @@
+--- a/FPLLogic.v
++++ b/FPLLogic.v
+@@ -379,39 +379,10 @@
+     Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (lam2 B B' φ) ->
+     TU B' :: TU B :: Γ ⨾ Δ ⨾ map (lift_vln 2) Φ ⊩F (φ ⇒ ψ) ∧ (ψ ⇒ φ) ->
+     Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (lam2 B B' ψ)
+-(* parametricity: identity extension, at value and computation types *)
+-| F_IdExtV Γ Δ Φ A V W :
+-    osfreeV A = true ->
+-    Γ ⊢Fv V : A -> Γ ⊢Fv W : A ->
+-    Γ ⨾ Δ ⨾ Φ ⊩F app2 (relVF A eqEnv) V W ⟺ V =[A] W
+-| F_IdExtC Γ Δ Φ B M N :
+-    osfreeC B = true ->
+-    Γ ⊢Fc M : B -> Γ ⊢Fc N : B ->
+-    Γ ⨾ Δ ⨾ Φ ⊩F appC (relCF B eqEnv) M N ⟺ PEqC B M N
+ (* admissibility: equality is admissible, and it licenses fixpoint induction *)
+ | F_AdmEq Γ Δ Φ B :
+     Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B (eqR (TU B))
+ | F_FixInd Γ Δ Φ B B' R :
+     Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' R ->
+     Γ ⨾ Δ ⨾ Φ ⊩F FixClosed B B' R
+-(* computation types are algebras: their relations relate ℧ to ℧ and are admissible
+-   whenever the relations for their computation type variables are *)
+-| F_CompRel Γ Δ Φ B ρ :
+-    (forall X, Γ ⨾ Δ ⊢ₗF vRel ρ X : Rel (vL ρ X) (vR ρ X)) ->
+-    (forall X, Γ ⨾ Δ ⊢ₗF cRel ρ X : CRel (cL ρ X) (cR ρ X)) ->
+-    (forall X, Γ ⨾ Δ ⨾ Φ ⊩F CompRel (cL ρ X) (cR ρ X) (cRel ρ X)) ->
+-    Γ ⨾ Δ ⨾ Φ ⊩F CompRel (tLC ρ B) (tRC ρ B) (relCF B ρ)
+-(* relational allocation: two fresh cases, at Y and at Z, are related by PRCase R for any R,
+-   so a computation that allocates is related to one that allocates whenever their
+-   continuations are related at every PRCase-related pair of cases *)
+-| F_NewRel Γ Δ Φ B ρ Y Z R K K' :
+-    (forall X, Γ ⨾ Δ ⊢ₗF vRel ρ X : Rel (vL ρ X) (vR ρ X)) ->
+-    (forall X, Γ ⨾ Δ ⊢ₗF cRel ρ X : CRel (cL ρ X) (cR ρ X)) ->
+-    (forall X, Γ ⨾ Δ ⨾ Φ ⊩F CompRel (cL ρ X) (cR ρ X) (cRel ρ X)) ->
+-    Γ ⨾ Δ ⊢ₗF R : Rel Y Z ->
+-    TCase Y :: Γ ⊢Fc K : tLC ρ B -> TCase Z :: Γ ⊢Fc K' : tRC ρ B ->
+-    Γ ⨾ Δ ⨾ Φ ⊩F (∀ᵥ TCase Y, ∀ᵥ TCase Z,
+-                    app2 (lift_vln 2 (PRCase Y Z R)) (var_vl 1) (var_vl 0) ⇒
+-                    appC (lift_vln 2 (relCF B ρ)) (ren_cm id id (scons 1 sh2) K) (ren_cm id id (up_ren shift) K')) ->
+-    Γ ⨾ Δ ⨾ Φ ⊩F appC (relCF B ρ) (New Y K) (New Z K')
+ where "Γ ⨾ Δ ⨾ Φ ⊩F φ" := (fderiv Γ Δ Φ φ).

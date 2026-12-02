@@ -1,0 +1,85 @@
+(* A script built for one source client can only accept another client
+   at the corresponding genuine target observation. It may also accept
+   earlier termination with no match. *)
+From Stdlib Require Import List Lia PeanoNat.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding Focus Routes Realization Search PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+Lemma prefix_hit a L m J n o : clean a L m J n -> first_hit J n o -> first_hit L m o.
+Proof. intros P (b & T & t & K & w & i & v & d & F & Q & E);exists (a+b),T,t,K,w,i,v,d,F;split;[eapply clean_then;eassumption|auto]. Qed.
+Lemma marked_phase i b d L m h body o :
+ i<length L -> FPL ∣ L ∣ [] ⊢c m:TObs ->
+ let k:=UThunk (ULam body) in let f:=marked h k in
+ closedV f ->
+ (forall name, closedV name -> cr (state i name) m (plug h (usubst1 body name))) ->
+ observes (zeroes b ++ capture_key (zeroes b ++ Search.read_key (zeroes d))) (plug h (usubst1 body f)) (ans o) ->
+ clean_out L m o \/ first_hit L m o.
+Proof.
+ intros Before T k f Cf Start E.
+ destruct (prefix_search b (state i f) L m _ _ _ (stable_state i f Cf) (disciplined_state i f (Search.active h k)) ltac:(intros;left;split;[lia|reflexivity]) T (Start _ Cf) E)
+  as [Exit|(J & n & q & Mid & Q & O)];[left;exact Exit|].
+ pose proof (type_clean _ _ _ _ _ _ Mid T) as Tn.
+ destruct (exposed _ _ _ _ _ _ (stable_state i f Cf) Tn Q O) as (K & u & r & Silent & U & O1 & [Res|(Z & w & Hit & W)]).
+ - left;eapply prefix_out;[exact Mid|];eapply prefix_out;[exact Silent|apply early,Res].
+ - assert (Path:clean b L m K u) by (rewrite <-(Nat.add_0_r b);eapply clean_then;eassumption).
+   pose proof (type_clean _ _ _ _ _ _ Path T) as Ty. pose proof (clean_size _ _ _ _ _ Path) as Len.
+   destruct (view u) eqn:Ev;[contradiction| |].
+   + destruct (allocation _ _ _ _ Hit Ev _ _ U) as (hh & bb & -> & _); exfalso;
+      eapply (gate_alloc hh bb (capture_key _) (ans o));[reflexivity|exact O1].
+   + destruct (opening _ _ _ _ Hit _ _ _ Ev _ _ U) as (hh & destD & srcD & xU & yes & no & -> & DJ & SJ & Arg & _).
+     destruct SJ as [(_ & ->)|[<- ->]];[exfalso;eapply reject_empty,O1|].
+     unfold f,k,capture_key in O1;rewrite capture_at in O1 by apply ans_observed.
+     pose proof (focus_scope _ _ _ _ _ Ev (proj2 (typed_support FPL) _ _ _ _ Ty)) as Scope.
+     pose proof (closed_value _ (stable_state i f Cf) _ _ Scope Arg) as ClosedX.
+     set (g:=recovered xU). assert (Cg:closedV g) by (apply fixed_recovered,ClosedX).
+     destruct (traverse _ _ _ _ _ Path _ (stable_state i g Cg) ltac:(intros;left;split;[lia|reflexivity]) _ (Start _ Cg)) as (s & CS & Replay).
+     fold g in O1;rewrite Replay in O1.
+     destruct (opening _ _ _ _ Hit _ _ _ Ev _ _ CS) as (h2 & dst2 & src2 & x2 & y2 & n2 & -> & DJ2 & SJ2 & Arg2 & Next).
+     rewrite (select_same _ _ _ SJ2) in O1. destruct DJ2 as [(NE & ->)|[<- ->]].
+     * exfalso;eapply reject_dst,O1.
+     * unfold g,Search.read_key in O1;rewrite recover_at in O1.
+       set (R:=united (state i f) (state i g)).
+       assert (St:stable R) by (apply stable_united;apply stable_state;assumption).
+       assert (D:disciplined R) by (apply disciplined_union;apply disciplined_state;constructor).
+       assert (Post:cr R w (plug h2 (usubst1 y2 xU))).
+       { apply Next;[reflexivity|assumption|intros j t H;right;exact H|].
+         apply (proj1 (grow (state i f) R (fun j t H=>or_introl H)) _ _ Arg). }
+       pose proof (step_size _ _ _ _ Hit) as Size;rewrite Ev in Size.
+       assert (Tw:=preservation _ _ _ _ _ Hit _ _ Ty).
+       rewrite <-(app_nil_r (zeroes d)) in O1.
+       destruct (prefix_search d R Z w _ [] _ St D ltac:(intros;left;left;split;[lia|reflexivity]) Tw Post O1)
+          as [Suffix|(V & t & p & EndPath & Cp & Ofinal)].
+       -- destruct Suffix as (a & S0 & Tail);right;exists b,K,u,Z,w,i,x,a,S0;auto.
+       -- destruct (finished _ _ _ _ _ St D (type_clean _ _ _ _ _ _ EndPath Tw) Cp Ofinal) as (a & S0 & Tail).
+          right;exists b,K,u,Z,w,i,x,(d+a),S0;repeat split;auto;eapply clean_then;eassumption.
+Qed.
+
+Theorem reflect i b d m p o : FPL ∣ [] ∣ [] ⊢c m:TObs -> cr empty m p ->
+ observes (script i b d) p (ans o) -> clean_out [] m o \/ first_hit [] m o.
+Proof.
+ intros T C E;unfold script in E. assert (NE:extension empty (selective i)) by (intros ? ? []).
+ pose proof (proj2 (grow _ _ NE) _ _ C) as R. set (tail:=zeroes b ++ capture_key (zeroes b ++ Search.read_key (zeroes d))).
+ change (observes (zeroes i++select_key tail) p (ans o)) in E.
+ destruct (prefix_search i (selective i) [] m _ _ _ (stable_select i) (disciplined_select i) ltac:(cbn;intros;split;[lia|reflexivity]) T R E)
+  as [Exit|(J & n & q & Pre & Q & O)];[left;exact Exit|].
+ pose proof (type_clean _ _ _ _ _ _ Pre T) as Tn.
+ destruct (exposed _ _ _ _ _ _ (stable_select i) Tn Q O) as (K & u & r & Silent & U & O1 & [Res|(Z & w & New & W)]).
+ - left;eapply prefix_out;[exact Pre|];eapply prefix_out;[exact Silent|apply early,Res].
+ - assert (Path:clean i [] m K u) by (rewrite <-(Nat.add_0_r i);eapply clean_then;eassumption).
+   pose proof (type_clean _ _ _ _ _ _ Path T) as Tu. pose proof (clean_size _ _ _ _ _ Path) as Len;cbn in Len.
+   destruct (view u) eqn:Ev;[contradiction| |].
+   + destruct (allocation _ _ _ _ New Ev _ _ U) as (h & body & -> & Next).
+     unfold select_key in O1;rewrite marked_creation in O1 by apply ans_observed.
+     pose proof (closed_comp _ (stable_select _) _ _ (proj2 (typed_support FPL) _ _ _ _ Tu) U) as Src.
+     destruct (closed_parts _ _ Src) as [Ch Cb].
+     pose proof (fixed_marked _ _ Ch (closed_client _ Cb)) as Cf.
+     pose proof (step_size _ _ _ _ New) as SZ;rewrite Ev in SZ.
+     assert (Init:forall key,closedV key -> cr (state i key) w (plug h (usubst1 body key))).
+     { intros x V;apply Next;[apply stable_state,V|intros j v F;left;exact F|right;auto]. }
+     destruct (marked_phase i b d Z w h body o ltac:(lia) (preservation _ _ _ _ _ New _ _ Tu) Cf Init O1) as [Exit|Hit].
+     * left;eapply prefix_out;[exact Path|]. destruct Exit as (a & A & F);exists (S a),A;eapply create;eassumption.
+     * right;eapply prefix_hit;[exact Path|]. eapply prefix_hit;[eapply create;[exact New|exact Ev|constructor]|exact Hit].
+   + destruct (opening _ _ _ _ New _ _ _ Ev _ _ U) as (h & destD & srcD & xU & yes & no & -> & Dj & Sj & _).
+     destruct Sj as [_ ->];exfalso;eapply reject_empty,O1.
+Qed.
+Print Assumptions reflect.

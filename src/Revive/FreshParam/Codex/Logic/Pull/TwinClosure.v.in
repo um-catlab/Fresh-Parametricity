@@ -1,0 +1,58 @@
+(* All data installed in a dictionary are closed under value substitution.
+   The closure argument works for arbitrary suspended machine frames. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import TwinMethods Encoding CompilerParameters Reading Protocol Scripted Dialogue ControlTyped Soundness PLRules Derived.
+Import ListNotations.
+
+Lemma closed_escape h : Forall closedV h -> closedV (escape h).
+Proof.
+ intros H e;rewrite subst_escape;f_equal. induction H;cbn;[reflexivity|f_equal;auto].
+Qed.
+Definition closed_env (σ:nat -> uv) := forall i, closedV (σ i).
+Lemma close_val_at σ v : closed_env σ -> closedV (val_at σ v).
+Proof. intros C f;unfold val_at;rewrite substSubst_uv;apply ext_uv;intro i;apply C. Qed.
+Lemma close_cmd_at σ m : closed_env σ -> closedC (cmd_at σ m).
+Proof. intros C f;unfold cmd_at;rewrite substSubst_uc;apply ext_uc;intro i;apply C. Qed.
+Lemma close_cons x σ : closedV x -> closed_env σ -> closed_env (scons x σ).
+Proof. intros X S [|i];[exact X|apply S]. Qed.
+Lemma close_effects : closed_env effects.
+Proof. intros [|[|i]] f;reflexivity. Qed.
+Lemma close_label p : closedV (label p).
+Proof.
+ induction p as [|p I];apply close_val_at.
+ - intros [|i] f;reflexivity.
+ - apply close_cons;[exact I|intros [|i] f;reflexivity].
+Qed.
+Lemma close_frame birth h c : Forall closedV h -> closedV c -> closed_env (frame birth h c).
+Proof. intros H C;unfold frame;apply close_cons;[apply close_label|].
+ apply close_cons;[apply closed_escape,H|]. apply close_cons;[exact C|apply close_effects]. Qed.
+Lemma close_recur σ : closed_env σ -> closedV (recur σ).
+Proof. intros C f;unfold recur;cbn [subst_uv];f_equal;apply close_cmd_at,C. Qed.
+Lemma close_activation σ p out inbox : closed_env σ -> closedV out -> closedV inbox ->
+ closed_env (activation σ p out inbox).
+Proof. intros C O I;unfold activation;apply close_cons;[exact I|];apply close_cons;[exact O|].
+ apply close_cons;[apply close_label|];apply close_cons;[apply close_recur,C|exact C]. Qed.
+Lemma close_dict birth h c p out inbox :
+ Forall closedV h -> closedV c -> closedV out -> closedV inbox ->
+ closedV (dict (frame birth h c) p out inbox).
+Proof.
+ intros H C O I f;unfold dict,sender,receiver;cbn [subst_uv];f_equal;apply (close_val_at _ _ (close_activation _ _ _ _ (close_frame _ _ _ H C) O I)).
+Qed.
+Lemma close_blank_out : closedV blank_out. Proof. intro;reflexivity. Qed.
+Lemma close_blank_in : closedV blank_in. Proof. intro;reflexivity. Qed.
+
+(* Weakening closed data under the new application binder leaves the data
+   unchanged, as does any substitution lifted through that binder. *)
+Lemma close_represent x : closedV x -> closedV (represent x).
+Proof.
+ intros X f;unfold represent,Methods.call,Reading.invoke;cbn [subst_uv subst_uc up_uv_uv].
+ rewrite (closed_as_ren _ X),X;reflexivity.
+Qed.
+Lemma close_take_after h y : Forall closedV h -> closedV y -> closedV (take_after h y).
+Proof.
+ intros H Y f;pose proof (closed_escape h H) as E;unfold take_after,Methods.call,Reading.invoke;cbn [subst_uv subst_uc up_uv_uv].
+ rewrite (closed_as_ren _ E),(closed_as_ren _ Y),E,Y;reflexivity.
+Qed.
+Print Assumptions close_dict.
+Print Assumptions close_take_after.

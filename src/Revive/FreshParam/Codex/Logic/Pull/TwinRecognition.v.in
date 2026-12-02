@@ -1,0 +1,35 @@
+(* Recover the public machine transition from an observing encoded packet
+   after silent source evaluation exposes a boundary. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import PLRules Derived Soundness ControlTyped Scripted Encoding LiteralTransfer
+ TwinSpines TwinWorld TwinHead TwinWire TwinReading TwinSimulation Exposure.
+From Revive.FreshParam.Codex.Nominal Require Import Replay.
+From Revive.FreshParam.Codex.Logic.Worlds Require Import CastDepth.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Machine Bidirectional.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+
+Lemma head_step d h L n p op tail o view : related (State d h L n) p ->
+ boundary h L n o -> n<>observation o ->
+ protocol (project (State d h L n)) op view -> observes (encode (op::tail)) p (observation_code o) ->
+ exists z, dialogue (State d h L n) (Some op) z.
+Proof.
+ intros (g&G&W&C) B N P O;cbn [program] in C;destruct B as [B|[(c&<-&<-&->&F)|(t&<-&<-&->&F)]];[contradiction| |].
+ - destruct (creation_parts _ _ _ F C) as (k&b&->&_&_).
+   destruct (birth_reads _ _ _ _ (valid_observation _) O) as (q&r&E);injection E as -> _.
+   eexists;constructor;exact F.
+ - destruct (inspection_parts _ _ _ F C) as (k&to&from&x&y&alt&->&Sp&A&B&_).
+   destruct (cast_reads _ _ _ _ _ _ _ _ _ _ A B O) as (pop&rest&E&Labels).
+   injection E as -> _. eapply packet_at_cast;[exact F|exact Labels|exact P].
+Qed.
+Lemma head_end d h L n p o : related (State d h L n) p -> boundary h L n o ->
+ observes [] p (observation_code o) -> n=observation o.
+Proof.
+ intros (g&G&W&C) B O;cbn [program] in C;destruct B as [B|[(c&<-&<-&->&F)|(t&<-&<-&->&F)]];[exact B| |].
+ - destruct (creation_parts _ _ _ F C) as (k&b&->&_&_).
+   destruct (birth_reads [] _ _ _ (valid_observation _) O) as (q&r&E);discriminate.
+ - destruct (inspection_parts _ _ _ F C) as (k&to&from&x&y&alt&->&Sp&A&B&_).
+   destruct (cast_reads _ _ _ _ [] _ _ _ _ _ A B O) as (pop&rest&E&_);discriminate.
+Qed.
+Print Assumptions head_step.
+Print Assumptions head_end.

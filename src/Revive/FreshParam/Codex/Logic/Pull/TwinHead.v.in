@@ -1,0 +1,34 @@
+(* A public packet can be executed at an actual inspection exactly when its
+   observed method labels match. The monitor certifies the correct channel
+   for returning or receiving a saved argument. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import OblTests.
+From Revive.FreshParam.Codex.Logic.Worlds Require Import CastDepth.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Machine Bidirectional.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+Definition cast_labels t op := match op with
+ | create _ => False
+ | miss p r | pull p r _ | deliver p r => p=sender t /\ r=receiver t
+ | push p _ | take p => p=sender t
+ end.
+Lemma public_source d p b m : In (p,Memo b m) (public d) ->
+ exists c k, In (p,Cell c k) d /\ birth_point c=b /\ stamp k=m.
+Proof. unfold public;rewrite in_map_iff;intros ([q [c k]] & E & I);inversion E;subst;eauto. Qed.
+Lemma packet_at_cast d t op u :
+ Forall strict (before_cast t) -> cast_labels t op ->
+ protocol (project (State d (inspected t) (test_heap t) (cast_redex t))) op u ->
+ exists z, dialogue (State d (inspected t) (test_heap t) (cast_redex t)) (Some op) z.
+Proof.
+ intros S H P;rewrite project_state in P;inversion P;subst;cbn [cast_labels] in H;try contradiction;
+ repeat match goal with H:?A /\ ?B |- _ => destruct H end;subst.
+ - eexists;apply d_miss;assumption.
+ - match goal with K:In (_,Memo _ _) (public _) |- _ => destruct (public_source _ _ _ _ K) as (c&k&I&_&_) end.
+   eexists;eapply d_pull;eauto.
+ - match goal with K:In (_,Memo _ _) (public _) |- _ => destruct (public_source _ _ _ _ K) as (c&k&I&_&_) end.
+   eexists;eapply d_push;eauto.
+ - match goal with K:In (_,Memo _ _) (public _) |- _ => destruct (public_source _ _ _ _ K) as (c&k&I&_&M) end.
+   destruct k;cbn in M;try discriminate;eexists;eapply d_take;eauto.
+ - match goal with K:In (_,Memo _ _) (public _) |- _ => destruct (public_source _ _ _ _ K) as (c&k&I&_&M) end.
+   destruct k;cbn in M;try discriminate;eexists;eapply d_deliver;eauto.
+Qed.

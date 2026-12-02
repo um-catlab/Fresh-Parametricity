@@ -1,0 +1,222 @@
+--- a/UC.sig
++++ b/UC.sig
+@@ -24,3 +24,4 @@
+ UFixN    : nat -> (bind uv in uc) -> uc
+ UCatch : (bind uv in uc) -> uc
+ UAbort : uc -> uc
++UChoose : uc -> uc -> uc
+--- a/ControlOps.v
++++ b/ControlOps.v
+@@ -36,48 +36,86 @@
+ Lemma transfer_at k m n : transfer k m n -> transfer [] (plug k m) n.
+ Proof. rewrite <- (app_nil_r k) at 1. apply transfer_plug. Qed.
+ 
+-Inductive execution : nat -> uc -> uc -> Prop :=
+-| done m : uterm m -> execution 0 m m
+-| pure n m m' o : m ⤳ m' -> execution n m' o -> execution (S n) m o
+-| jump n m m' o : transfer [] m m' -> execution n m' o -> execution (S n) m o.
+-Definition outcome m o := exists n, execution n m o.
++(* A finite external script chooses branches throughout a run, including
++   across continuation transfers. An exhausted script takes the left branch. *)
++Definition advance (s : list bool) := tl s.
++Definition select {A : Type} (s : list bool) (l r : A) := if hd false s then r else l.
++Inductive choose (s : list bool) : list uv -> uc -> uc -> Prop :=
++| choose_head k l r : choose s k (UChoose l r) (plug k (select s l r))
++| choose_under k m v n : choose s (v::k) m n -> choose s k (UApp m v) n.
++
++Lemma choose_deterministic s k m n : choose s k m n -> forall p, choose s k m p -> n=p.
++Proof. induction 1; intros p D; inversion D; subst; auto. Qed.
++Lemma choose_excludes_pure s k m n : choose s k m n -> forall p, ~ m ⤳ p.
++Proof.
++  induction 1; intros p E; inversion E; subst; eauto.
++  all: try solve [match goal with H : choose _ _ (ULam _) _ |- _ => inversion H end | match goal with H : choose _ _ UErr _ |- _ => inversion H end].
++  exact (IHchoose _ H3).
++Qed.
++Lemma choose_excludes_transfer s k m n : choose s k m n -> forall h p, ~ transfer h m p.
++Proof. induction 1; intros h p E; inversion E; subst. eapply IHchoose; eassumption. Qed.
++Lemma terminal_no_choice s k m : uterm m -> forall n, ~ choose s k m n.
++Proof. intros H n E; inversion H; subst; inversion E. Qed.
++Lemma choice_plug s k h m n : choose s (k++h) m n -> choose s h (plug k m) n.
++Proof. revert m; induction k; intros m E; cbn in *; auto using choose_under. Qed.
++Lemma choice_at s k m n : choose s k m n -> choose s [] (plug k m) n.
++Proof. rewrite <- (app_nil_r k) at 1. apply choice_plug. Qed.
++
++Inductive execution : nat -> list bool -> uc -> uc -> Prop :=
++| done s m : uterm m -> execution 0 s m m
++| pure t s m n o : m ⤳ n -> execution t s n o -> execution (S t) s m o
++| jump t s m n o : transfer [] m n -> execution t s n o -> execution (S t) s m o
++| consume t s m n o : choose s [] m n -> execution t (advance s) n o -> execution (S t) s m o.
++Definition observes s m o := exists t, execution t s m o.
++Definition outcome m (o : list bool * uc) := observes (fst o) m (snd o).
+ 
+ Lemma pure_prefix m n : m ⤳ n -> forall o, outcome m o <-> outcome n o.
+ Proof.
+-  intros E o. split.
+-  - intros [s H]; inversion H; subst.
++  intros E [s o]. split.
++  - intros [t H]; inversion H; subst.
+     + exfalso; eapply uterm_no_step; eassumption.
+     + match goal with A : m ⤳ ?m' |- _ => replace n with m' by (eapply ustep_det; eassumption) end; eexists; eassumption.
+     + exfalso; eapply transfer_excludes_pure; eassumption.
+-  - intros [s H]; exists (S s); eapply pure; eassumption.
++    + exfalso; eapply choose_excludes_pure; eassumption.
++  - intros [t H]; exists (S t); eapply pure; eassumption.
+ Qed.
+ Lemma pure_prefixes m n : m ⤳* n -> forall o, outcome m o <-> outcome n o.
+ Proof. induction 1; intro o; [reflexivity|rewrite (pure_prefix _ _ H); auto]. Qed.
+-
+ Lemma jump_prefix m n : transfer [] m n -> forall o, outcome m o <-> outcome n o.
+ Proof.
+-  intros E o. split.
+-  - intros [s H]; inversion H; subst.
++  intros E [s o]. split.
++  - intros [t H]; inversion H; subst.
+     + exfalso; eapply terminal_no_transfer; eassumption.
+     + exfalso; eapply transfer_excludes_pure; eassumption.
+     + match goal with A : transfer [] m ?m' |- _ => replace n with m' by (eapply transfer_deterministic; eassumption) end; eexists; eassumption.
+-  - intros [s H]; exists (S s); eapply jump; eassumption.
++    + exfalso; eapply choose_excludes_transfer; eassumption.
++  - intros [t H]; exists (S t); eapply jump; eassumption.
+ Qed.
+-
++Lemma choose_prefix s m n : choose s [] m n -> forall o, observes s m o <-> observes (advance s) n o.
++Proof.
++  intros E o. split.
++  - intros [t H]; inversion H; subst.
++    + exfalso; eapply terminal_no_choice; eassumption.
++    + exfalso; eapply choose_excludes_pure; eassumption.
++    + exfalso; eapply choose_excludes_transfer; eassumption.
++    + match goal with A : choose s [] m ?m' |- _ => replace n with m' by (eapply choose_deterministic; eassumption) end; eexists; eassumption.
++  - intros [t H]; exists (S t); eapply consume; eassumption.
++Qed.
+ Lemma no_divergent_outcome m o : udiv m -> ~ outcome m o.
+ Proof.
+-  intros D [s E]. induction E.
++  intros D [t E]. induction E.
+   - destruct (D _ (USt_refl _)) as [? step]. eapply uterm_no_step; eassumption.
+   - apply IHE. apply (udiv_step _ _ H), D.
+   - destruct (D _ (USt_refl _)) as [? step]. eapply transfer_excludes_pure; eassumption.
++  - destruct (D _ (USt_refl _)) as [? step]. eapply choose_excludes_pure; eassumption.
+ Qed.
+-
+-Lemma outcome_unique m o : outcome m o -> forall o', outcome m o' -> o=o'.
++Lemma outcome_unique s m o : observes s m o -> forall o', observes s m o' -> o=o'.
+ Proof.
+-  intros [s E]. induction E; intros o' F.
+-  - destruct F as [r F]; inversion F; subst; [reflexivity|exfalso; eapply uterm_no_step|exfalso; eapply terminal_no_transfer]; eassumption.
+-  - apply IHE, (pure_prefix _ _ H), F.
+-  - apply IHE, (jump_prefix _ _ H), F.
++  intros [t E]. induction E; intros o' F.
++  - destruct F as [r F]; inversion F; subst; [reflexivity|exfalso; eapply uterm_no_step|exfalso; eapply terminal_no_transfer|exfalso; eapply terminal_no_choice]; eassumption.
++  - apply IHE, (pure_prefix _ _ H (s,o')), F.
++  - apply IHE, (jump_prefix _ _ H (s,o')), F.
++  - apply IHE, (choose_prefix _ _ _ H), F.
+ Qed.
+ 
+ Lemma subst_plug σ k m : subst_uc σ (plug k m) = plug (map (subst_uv σ) k) (subst_uc σ m).
+--- a/Unwind.v
++++ b/Unwind.v
+@@ -23,6 +23,7 @@
+ | AC_RecProd V V' M M' : apV m V V' -> apC m M M' -> apC m (URecProd V M) (URecProd V' M')
+ | AC_Halt V V' : apV m V V' -> apC m (UHalt V) (UHalt V')
+ | AC_Err : apC m UErr UErr
++| AC_Choose L R L' R' : apC m L L' -> apC m R R' -> apC m (UChoose L R) (UChoose L' R')
+ | AC_Catch M M' : apC m M M' -> apC m (UCatch M) (UCatch M')
+ | AC_Abort M M' : apC m M M' -> apC m (UAbort M) (UAbort M')
+ | AC_Fix M M' : apC m M M' -> apC m (UFix M) (UFix M')
+@@ -188,15 +189,15 @@
+ Qed.
+ 
+ (* the observable outcomes *)
+-Definition obs (O : uc) : Prop := O = UHalt UTru \/ O = UHalt UFls \/ O = UErr.
+-
+-Lemma ap_obs O T' : obs O -> apC 0 O T' -> T' = O.
++Definition term_obs (O : uc) : Prop := O = UHalt UTru \/ O = UHalt UFls \/ O = UErr.
++
++Lemma ap_obs O T' : term_obs O -> apC 0 O T' -> T' = O.
+ Proof.
+   intros [-> | [-> | ->]] H; inversion H; subst;
+     try (match goal with H : apV _ _ _ |- _ => inversion H; subst end); reflexivity.
+ Qed.
+ 
+-Lemma ap_obs_r T O : obs O -> apC 0 T O -> T = O.
++Lemma ap_obs_r T O : term_obs O -> apC 0 T O -> T = O.
+ Proof.
+   intros [-> | [-> | ->]] H; inversion H; subst;
+     try (match goal with H : apV _ _ _ |- _ => inversion H; subst end); reflexivity.
+@@ -239,39 +240,62 @@
+     eexists. split; [apply under_app, E|assumption].
+ Qed.
+ 
+-Lemma execution_fwd L m t : execution L m t -> forall m', apC L m m' ->
+-  exists t', outcome m' t' /\ apC 0 t t'.
++Lemma choose_fwd s k m n : choose s k m n -> forall b k' m',
++  apK b k k' -> apC b m m' -> exists n', choose s k' m' n' /\ apC b n n'.
++Proof.
++  induction 1; intros b k' m' K A; inversion A; subst.
++  - eexists. split; [constructor|]. apply ap_plug2; [assumption|]. unfold select; destruct (hd false s); assumption.
++  - destruct (IHchoose b (V'::k') M' ltac:(constructor; assumption) H2) as (n' & E & An).
++    eexists. split; [apply choose_under, E|assumption].
++Qed.
++Lemma choose_bwd s k' m' n' : choose s k' m' n' -> forall b k m,
++  apK b k k' -> apC b m m' -> exists n, choose s k m n /\ apC b n n'.
++Proof.
++  induction 1; intros b k' m' K A; inversion A; subst.
++  - eexists. split; [constructor|]. apply ap_plug2; [assumption|]. unfold select; destruct (hd false s); assumption.
++  - destruct (IHchoose b (V::k') M ltac:(constructor; assumption) H3) as (n' & E & An).
++    eexists. split; [apply choose_under, E|assumption].
++Qed.
++Definition obs (o : list bool * uc) := term_obs (snd o).
++
++Lemma execution_fwd L s m t : execution L s m t -> forall m', apC L m m' ->
++  exists t', observes s m' t' /\ apC 0 t t'.
+ Proof.
+   induction 1; intros m0 A.
+   - exists m0. split; [|assumption]. exists 0. constructor. inversion H; subst; inversion A; constructor.
+   - destruct (ap_fwd _ _ H _ _ A) as (n' & E & B).
+-    destruct (IHexecution _ B) as (t' & [s F] & AT). exists t'; split; [exists (S s); eapply pure; eassumption|assumption].
++    destruct (IHexecution _ B) as (t' & [u F] & AT). exists t'; split; [exists (S u); eapply pure; eassumption|assumption].
+   - destruct (transfer_fwd _ _ _ H _ [] _ ltac:(constructor) A) as (n' & E & B).
+-    destruct (IHexecution _ (proj2 (ap_mono _) _ _ B n ltac:(lia))) as (t' & [s F] & AT).
+-    exists t'; split; [exists (S s); eapply jump; eassumption|assumption].
+-Qed.
+-
+-Lemma execution_bwd L m' t' : execution L m' t' -> forall m, apC 0 m m' ->
+-  exists t, outcome m t /\ apC 0 t t'.
++    destruct (IHexecution _ (proj2 (ap_mono _) _ _ B t ltac:(lia))) as (t' & [u F] & AT).
++    exists t'; split; [exists (S u); eapply jump; eassumption|assumption].
++  - destruct (choose_fwd _ _ _ _ H _ [] _ ltac:(constructor) A) as (n' & E & B).
++    destruct (IHexecution _ (proj2 (ap_mono _) _ _ B t ltac:(lia))) as (t' & [u F] & AT).
++    exists t'; split; [exists (S u); eapply consume; eassumption|assumption].
++Qed.
++
++Lemma execution_bwd L s m' t' : execution L s m' t' -> forall m, apC 0 m m' ->
++  exists t, observes s m t /\ apC 0 t t'.
+ Proof.
+   induction 1; intros m0 A.
+   - exists m0. split; [|assumption]. exists 0. constructor. inversion H; subst; inversion A; constructor.
+   - destruct (ap_bwd _ _ H _ A) as (n' & [E| ->] & B).
+-    + destruct (IHexecution _ B) as (t & [s F] & AT). exists t; split; [exists (S s); eapply pure; eassumption|assumption].
++    + destruct (IHexecution _ B) as (answer & [u F] & AT). exists answer; split; [exists (S u); eapply pure; eassumption|assumption].
+     + apply IHexecution, B.
+   - destruct (transfer_bwd _ _ _ H 0 [] _ ltac:(constructor) A) as (n' & E & B).
+-    destruct (IHexecution _ B) as (t & [s F] & AT). exists t; split; [exists (S s); eapply jump; eassumption|assumption].
++    destruct (IHexecution _ B) as (answer & [u F] & AT). exists answer; split; [exists (S u); eapply jump; eassumption|assumption].
++  - destruct (choose_bwd _ _ _ _ H 0 [] _ ltac:(constructor) A) as (n' & E & B).
++    destruct (IHexecution _ B) as (answer & [u F] & AT). exists answer; split; [exists (S u); eapply consume; eassumption|assumption].
+ Qed.
+ 
+ Theorem unwind_fix k m o : obs o -> outcome (plug k (UFix m)) o -> exists n, outcome (plug k (UFixN n m)) o.
+ Proof.
+-  intros O [n E]. exists n. destruct (execution_fwd _ _ _ E (plug k (UFixN n m))
++  destruct o as [s o]. intros O [n E]. exists n. destruct (execution_fwd _ _ _ _ E (plug k (UFixN n m))
+     ltac:(apply ap_plug,AC_Approx; [lia|apply ap_refl])) as (t & F & A).
+   rewrite (ap_obs _ _ O A) in F. exact F.
+ Qed.
+ Theorem unwind_fixN k n m o : obs o -> outcome (plug k (UFixN n m)) o -> outcome (plug k (UFix m)) o.
+ Proof.
+-  intros O [l E]. destruct (execution_bwd _ _ _ E (plug k (UFix m))
++  destruct o as [s o]. intros O [l E]. destruct (execution_bwd _ _ _ _ E (plug k (UFix m))
+     ltac:(apply ap_plug,AC_Approx; [lia|apply ap_refl])) as (t & F & A).
+   rewrite (ap_obs_r _ _ O A) in F. exact F.
+ Qed.

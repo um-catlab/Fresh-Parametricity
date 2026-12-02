@@ -1,0 +1,42 @@
+(* A physical key label is its own parser. Scanning a unary numeral n builds
+   an answer-polymorphic guard that accepts exactly the word 1^n 0. The
+   continuation can have any computation type. Commands require a leading
+   1, so exhausting the public script cannot create another command. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Scripted ControlTyped Soundness PLRules Derived.
+Import ListNotations.
+
+Definition void B := Fix B (Force (var_vl 0)).
+Definition answer := var_cty 0.
+Definition guard := TU (TAllC (TArr (TU answer) answer)).
+Definition force_at i := Force (var_vl i).
+Definition check_label i B m := App (TAppC (force_at i) B) (VThunk m).
+
+Fixpoint prefix choice (bits:list bool) B m :=
+ match bits with
+ | [] => m
+ | bit::rest =>
+    let yes:=prefix choice rest B m in
+    if bit then pick choice B (void B) yes else pick choice B yes (void B)
+ end.
+
+(* zero and successor are entered under their finite-script chooser, with
+   the guard for the predecessor immediately above the chooser in successor. *)
+Definition zero c := VThunk (TLamC (Lam (TU answer)
+  (prefix (S c) [false] answer (force_at 0)))).
+Definition successor c pred := VThunk (TLamC (Lam (TU answer)
+  (prefix (S c) [true] answer (check_label (S pred) answer (force_at 0))))).
+
+Definition scan c := Fix (FTy guard)
+  (pick (S c) (FTy guard) (ret guard (zero (S c)))
+    (bind guard (FTy guard) (force_at 0) (ret guard (successor (S (S c)) 0)))).
+Definition create_bits := [true;false;false].
+Definition send_bits := [true;false;true].
+Definition receive_bits := [true;true;false].
+Lemma scan_typed : [chooseTy] ⊢PLc scan 0 : FTy guard.
+Proof. tc. Qed.
+Lemma zero_typed : [chooseTy] ⊢PLv zero 0 : guard.
+Proof. tc. Qed.
+Lemma successor_typed : [guard;chooseTy] ⊢PLv successor 1 0 : guard.
+Proof. tc. Qed.

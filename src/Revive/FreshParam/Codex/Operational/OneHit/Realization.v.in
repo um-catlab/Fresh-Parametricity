@@ -1,0 +1,91 @@
+(* A single successful dynamic opening admits a typed registration replay.
+   Its prefix is run once before collecting the payload, and once again
+   with the same allocation already carrying that payload. Old and replayed
+   copies can coexist in the suffix because all remaining matches are cut. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding Focus Routes PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+
+Lemma entered h k w s o : observes s (plug h (call (UThunk (ULam k)) w)) o <->
+ observes s (plug h (usubst1 k w)) o.
+Proof. unfold call;rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _))), (local_pure h _ _ (US_Beta _ _));reflexivity. Qed.
+Lemma capture_at h k0 b to v y n s o : term_obs o ->
+ observes (true::true::true::s) (plug h (request to (packet (marked k0 (UThunk (ULam b))) v) y n)) o <->
+ observes s (plug k0 (usubst1 b (recovered v))) o.
+Proof.
+ intro O;unfold request,inspect;rewrite initial_key,pair_packet,registration_gate by exact O.
+ unfold remaining,Protocol.valid,code,column,advance;cbn [hd tl andb];apply entered.
+Qed.
+Lemma recover_at h x v y n s o :
+ observes (true::true::false::s) (plug h (request (recovered x) (packet (recovered x) v) y n)) o <->
+ observes s (plug h (usubst1 y x)) o.
+Proof.
+ unfold request,inspect;rewrite recovered_key,pair_packet,delivery,extract_decoder,projection_gate.
+ unfold remaining,Protocol.valid,code,column,advance;cbn [hd tl andb negb];apply entered.
+Qed.
+Lemma select_same i f q : state i f i q -> q=f.
+Proof. intros [(F & _)|(_ & E)];tauto. Qed.
+Definition empty (i:nat) (v:uv) := False.
+Definition first_hit L m o := exists a J u K w i v d T,
+ clean a L m J u /\ OpSem.step J u K w /\ view u=open i i v /\ clean d K w T (term o).
+Definition script before mid after := zeroes before ++ true::false::true::zeroes mid ++ true::true::true::zeroes mid ++ true::true::false::zeroes after.
+
+Lemma focus_scope m : forall i j x d, view m=open i j x -> scopedC d m -> scopedV d x.
+Proof.
+ induction m;cbn;intros i j x d E T;try discriminate;try solve [eapply IHm;[eassumption|tauto]].
+ destruct v;try discriminate;destruct v0;try discriminate;destruct v0_1;try discriminate;
+ injection E as <- <- <-;cbn in *;tauto.
+Qed.
+Theorem realize m p o : FPL ∣ [] ∣ [] ⊢c m:TObs -> cr empty m p -> first_hit [] m o ->
+ exists i b d, observes (script i b d) p (ans o).
+Proof.
+ intros HM CM (a & J & u & K & w & i & v & d & T & Prefix & Hit & Ehit & Tail).
+ pose proof (steps_typed _ _ _ _ _ (clean_steps _ _ _ _ _ Prefix) _ HM) as Tu.
+ destruct (hit_allocated _ _ _ _ Hit _ _ _ Ehit _ Tu) as [Hi _].
+ destruct (split_creation _ _ _ _ _ Prefix i ltac:(cbn;lia)) as (a0 & L0 & m0 & L1 & m1 & b & Pre & E0 & New & EN & Mid).
+ pose proof (clean_size _ _ _ _ _ Pre) as Before;cbn in Before.
+ pose proof (step_size _ _ _ _ New) as E1;rewrite EN in E1.
+ pose proof (clean_size _ _ _ _ _ Mid) as E2.
+ pose proof (step_size _ _ _ _ Hit) as E3;rewrite Ehit in E3.
+ assert (E:extension empty (selective i)) by (intros ? ? []).
+ pose proof (proj2 (grow _ _ E) _ _ CM) as Start.
+ destruct (traverse _ _ _ _ _ Pre _ (stable_select i) ltac:(intros;split;[lia|reflexivity]) _ Start)
+   as (p0 & Rp0 & PreEq).
+ destruct (allocation _ _ _ _ New EN _ _ Rp0) as (h & body & -> & NewState).
+ set (k:=UThunk (ULam body)). set (f:=marked h k).
+ pose proof (steps_typed _ _ _ _ _ (clean_steps _ _ _ _ _ Pre) _ HM) as T0.
+ pose proof (proj2 (typed_support FPL) _ _ _ _ T0) as Scope.
+ pose proof (closed_comp _ (stable_select _) _ _ Scope Rp0) as Close.
+ destruct (closed_parts _ _ Close) as [Ch Cg].
+ assert (F:closedV f) by (apply fixed_marked;[exact Ch|apply closed_client,Cg]).
+ assert (Left:cr (state i f) m1 (plug h (usubst1 body f))).
+ { apply NewState;[apply stable_state,F|intros j q D;left;exact D|right;auto]. }
+ destruct (traverse _ _ _ _ _ Mid _ (stable_state i f F) ltac:(intros;left;split;[lia|reflexivity]) _ Left)
+   as (q1 & Lq & Mid1).
+ destruct (opening _ _ _ _ Hit _ _ _ Ehit _ _ Lq) as (h1 & td & ts & x & y & n & -> & Tar & Src & X & LeftHit).
+ rewrite (select_same _ _ _ Tar),(select_same _ _ _ Src) in Mid1.
+ assert (VX:scopedV 0 v) by (eapply focus_scope;[exact Ehit|exact (proj2 (typed_support FPL) _ _ _ _ Tu)]).
+ pose proof (closed_value _ (stable_state i f F) _ _ VX X) as Xclosed.
+ set (g:=recovered x). assert (G:closedV g) by (apply fixed_recovered,Xclosed).
+ assert (Right:cr (state i g) m1 (plug h (usubst1 body g))).
+ { apply NewState;[apply stable_state,G|intros j q D;left;exact D|right;auto]. }
+ destruct (traverse _ _ _ _ _ Mid _ (stable_state i g G) ltac:(intros;left;split;[lia|reflexivity]) _ Right)
+   as (q2 & Rq & Mid2).
+ destruct (opening _ _ _ _ Hit _ _ _ Ehit _ _ Rq) as (h2 & td2 & ts2 & x2 & y2 & n2 & -> & Tar2 & Src2 & X2 & RightHit).
+ rewrite (select_same _ _ _ Tar2),(select_same _ _ _ Src2) in Mid2.
+ set (U:=united (state i f) (state i g)).
+ assert (SU:stable U) by (apply stable_united;apply stable_state;assumption).
+ assert (W:cr U w (plug h2 (usubst1 y2 x))).
+ { apply RightHit; [reflexivity|exact SU|intros j r H;right;exact H|].
+   apply (proj1 (grow (state i f) U (fun j a H => or_introl H)) _ _ X). }
+ destruct (traverse _ _ _ _ _ Tail U SU ltac:(intros;left;left;split;[lia|reflexivity]) _ W)
+   as (out & Rfinal & TailEq).
+ rewrite (end_shape _ _ _ Rfinal) in TailEq.
+ exists i,b,d;unfold script. replace i with a0 at 1 by lia. rewrite PreEq.
+ rewrite marked_creation by apply ans_observed. fold k f. rewrite Mid1.
+ unfold f,k. rewrite capture_at by apply ans_observed. fold g. rewrite Mid2.
+ unfold g. rewrite recover_at.
+ rewrite <-(app_nil_r (zeroes d));rewrite TailEq. apply end_reached.
+Qed.
+Print Assumptions realize.

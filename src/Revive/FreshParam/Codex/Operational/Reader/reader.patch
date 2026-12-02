@@ -1,0 +1,126 @@
+--- a/UC.sig
++++ b/UC.sig
+@@ -22,3 +22,4 @@
+ UFix     : (bind uv in uc) -> uc
+ -- recursion unfolded at most n times (n = 0 loops): the approximants of UFix, for unwinding
+ UFixN    : nat -> (bind uv in uc) -> uc
++URead : uc -> uc -> uc
+--- a/Unwind.v
++++ b/Unwind.v
+@@ -5,7 +5,7 @@
+ 
+ From Stdlib Require Import List Lia.
+ Require Import Revive.gen.core Revive.gen.unscoped.
+-From Revive.FreshParam Require Export Realizers.
++From Revive.FreshParam Require Export Select.
+ Import ListNotations.
+ 
+ Inductive apV (m : nat) : uv -> uv -> Prop :=
+@@ -23,6 +23,7 @@
+ | AC_RecProd V V' M M' : apV m V V' -> apC m M M' -> apC m (URecProd V M) (URecProd V' M')
+ | AC_Halt V V' : apV m V V' -> apC m (UHalt V) (UHalt V')
+ | AC_Err : apC m UErr UErr
++| AC_Read M M' N N' : apC m M M' -> apC m N N' -> apC m (URead M N) (URead M' N')
+ | AC_Fix M M' : apC m M M' -> apC m (UFix M) (UFix M')
+ | AC_FixN j M M' : apC m M M' -> apC m (UFixN j M) (UFixN j M')
+ | AC_Approx j M M' : m <= j -> apC m M M' -> apC m (UFix M) (UFixN j M').
+@@ -206,7 +207,7 @@
+ (* ---------- Unwinding ---------- *)
+ 
+ (* an outcome reached with fix is reached with some approximant fixₙ *)
+-Theorem unwind_fix k M O :
++Theorem unwind_fixed_program k M O :
+   obs O -> plug k (UFix M) ⇓ O -> exists n, plug k (UFixN n M) ⇓ O.
+ Proof.
+   intros HO [H _]. destruct (usteps_nsteps _ _ H) as [L HL]. exists L.
+@@ -218,7 +219,7 @@
+ Qed.
+ 
+ (* and an outcome reached with an approximant is reached with fix *)
+-Theorem unwind_fixN k n M O :
++Theorem unwind_fixed_approx k n M O :
+   obs O -> plug k (UFixN n M) ⇓ O -> plug k (UFix M) ⇓ O.
+ Proof.
+   intros HO [H _].
+@@ -231,8 +232,30 @@
+ 
+ (* ---------- ⊤⊤-closed relations satisfy fixpoint induction ---------- *)
+ 
+-(* same observable outcome *)
+-Definition obsEq (M M' : uc) : Prop := forall O, obs O -> (M ⇓ O <-> M' ⇓ O).
++(* A test chooses the immutable reader setting once, before observing the
++   program. Both compared computations run under that same setting. *)
++Definition test := (bool * uc)%type.
++Definition valid (o : test) := obs (snd o).
++Definition observes (m : uc) (o : test) := chooseC (fst o) m ⇓ snd o.
++Definition obsEq (M M' : uc) : Prop := forall o, valid o -> (observes M o <-> observes M' o).
++
++Lemma select_plug r k m : chooseC r (plug k m) = plug (map (chooseV r) k) (chooseC r m).
++Proof. revert m; induction k; intros; cbn; auto. Qed.
++
++Lemma unwind_fix k m o : valid o -> observes (plug k (UFix m)) o ->
++  exists n, observes (plug k (UFixN n m)) o.
++Proof.
++  destruct o as [r o]. unfold valid, observes; cbn. rewrite select_plug; cbn.
++  intros Ho H. destruct (unwind_fixed_program _ _ _ Ho H) as [n Hn].
++  exists n. rewrite select_plug. exact Hn.
++Qed.
++
++Lemma unwind_fixN k n m o : valid o -> observes (plug k (UFixN n m)) o ->
++  observes (plug k (UFix m)) o.
++Proof.
++  destruct o as [r o]. unfold valid, observes; cbn. rewrite !select_plug; cbn.
++  apply unwind_fixed_approx.
++Qed.
+ 
+ (* stacks that S cannot tell apart, and computations no such stacks tell apart *)
+ Definition perp (S : uc -> uc -> Prop) (k k' : list uv) : Prop :=
+@@ -248,7 +271,7 @@
+ Proof. induction 1; [constructor | econstructor; [apply plug_step; eassumption | assumption]]. Qed.
+ 
+ Lemma obsEq_steps k M M' : M ⤳* M' -> obsEq (plug k M) (plug k M').
+-Proof. intros H O _. apply ueval_steps, plug_steps, H. Qed.
++Proof. intros H [r o] _. apply ueval_steps, choose_steps, plug_steps, H. Qed.
+ 
+ (* a computation that steps to itself never reaches an outcome *)
+ Lemma loop_aux N T : N ⤳* T -> uterm T -> forall M, M ⤳ M -> N = M -> False.
+@@ -261,6 +284,9 @@
+ Lemma loop_no_eval M T : M ⤳ M -> ~ M ⇓ T.
+ Proof. intros Hs [H HT]. exact (loop_aux _ _ H HT M Hs eq_refl). Qed.
+ 
++Lemma loop_no_observation m o : m ⤳ m -> ~ observes m o.
++Proof. intros H. apply loop_no_eval, choose_step, H. Qed.
++
+ (* ⊤⊤-closed relations are closed under running either side backward *)
+ Lemma TT_expand S M N M' N' : TTclosed S -> M ⤳* N -> M' ⤳* N' -> S N N' -> S M M'.
+ Proof.
+@@ -273,7 +299,7 @@
+ Lemma TT_fix0 S M M' : TTclosed S -> S (UFixN 0 M) (UFixN 0 M').
+ Proof.
+   intros HS. apply HS. intros k k' _ O _. split; intros H; exfalso;
+-    [eapply (loop_no_eval (plug k (UFixN 0 M))) | eapply (loop_no_eval (plug k' (UFixN 0 M')))];
++    [eapply (loop_no_observation (plug k (UFixN 0 M))) | eapply (loop_no_observation (plug k' (UFixN 0 M')))];
+     try apply plug_step, US_Fix0; eassumption.
+ Qed.
+ 
+--- a/TT.v
++++ b/TT.v
+@@ -166,7 +166,8 @@
+   intros H H' O _.
+   assert (E1 : plug k c ⤳* UErr) by (eapply usteps_trans; [apply plug_steps, ueval_usteps, H | apply plug_err]).
+   assert (E2 : plug k' c' ⤳* UErr) by (eapply usteps_trans; [apply plug_steps, ueval_usteps, H' | apply plug_err]).
+-  rewrite (ueval_steps _ _ O E1), (ueval_steps _ _ O E2). reflexivity.
++  destruct O as [r o]. unfold observes; cbn.
++  rewrite (ueval_steps _ _ o (choose_steps r _ _ E1)), (ueval_steps _ _ o (choose_steps r _ _ E2)). reflexivity.
+ Qed.
+ 
+ Lemma TTr_expand P Q S M N M' N' : M ⤳* N -> M' ⤳* N' -> TTr P Q S N N' -> TTr P Q S M M'.
+@@ -191,7 +192,7 @@
+ Proof.
+   intros HC H1 H2. apply HC; [assumption | assumption |].
+   intros k k' _ O _. split; intros H; exfalso;
+-    [eapply (loop_no_eval (plug k (UFixN 0 M))) | eapply (loop_no_eval (plug k' (UFixN 0 M')))];
++    [eapply (loop_no_observation (plug k (UFixN 0 M))) | eapply (loop_no_observation (plug k' (UFixN 0 M')))];
+     try apply plug_step, US_Fix0; eassumption.
+ Qed.
+ 

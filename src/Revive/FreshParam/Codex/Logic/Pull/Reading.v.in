@@ -1,0 +1,135 @@
+(* Operational laws of the erased script parser at arbitrary external
+   continuations. An observation always includes its initial finite input. *)
+From Stdlib Require Import List PeanoNat Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Protocol Scripted ControlTyped Soundness PLRules Derived.
+Import ListNotations.
+
+Definition val_at σ v := subst_uv σ (erv v).
+Definition cmd_at σ m := subst_uc σ (erc m).
+Definition check (s:list bool) k m o := observes s (plug k m) o.
+Definition delta := UFix (UForce (var_uv 0)).
+Definition invoke f x := UApp (UForce f) x.
+Lemma inst_body σ m x : usubst1 (cmd_at (up_uv_uv σ) m) x = cmd_at (scons x σ) m.
+Proof. unfold cmd_at;rewrite usubst1_up;reflexivity. Qed.
+Lemma checked_pure k s m n o : m ⤳ n -> check s k m o <-> check s k n o.
+Proof. intros E;apply (pure_prefix _ _ (plug_step k _ _ E) (s,o)). Qed.
+Lemma pure_star k s m n o : m ⤳* n -> check s k m o <-> check s k n o.
+Proof. intros E;apply (pure_prefixes _ _ (plug_steps k _ _ E) (s,o)). Qed.
+Lemma delta_reject s k o : ~check s k delta o.
+Proof.
+ apply (no_divergent_outcome _ (s,o)). set (m:=UForce (UThunk delta)).
+ assert (S:plug k delta ⤳ plug k m) by (apply plug_step,US_Fix).
+ assert (T:plug k m ⤳ plug k delta) by (apply plug_step,US_Force).
+ assert (I:forall c q,c ⤳* q -> c=plug k delta \/ c=plug k m -> q=plug k delta \/ q=plug k m).
+ { intros c q E;induction E;[auto|]. intros [-> | ->];apply IHE;
+   [right;eapply ustep_det;eassumption|left;eapply ustep_det;eassumption]. }
+ intros q E;destruct (I _ _ E (or_introl eq_refl)) as [-> | ->];eauto.
+Qed.
+Lemma test_choice σ i B l r : σ i=choice -> forall s k o,
+ check s k (cmd_at σ (pick i B l r)) o <->
+ check (advance s) k (select s (cmd_at σ l) (cmd_at σ r)) o.
+Proof.
+ intros E s k o;unfold check.
+ change (observes s (plug k (UApp (UApp (UForce (σ i)) (UThunk (cmd_at σ l))) (UThunk (cmd_at σ r)))) o <-> observes (advance s) (plug k (select s (cmd_at σ l) (cmd_at σ r))) o).
+ rewrite E. etransitivity;[apply (pure_prefix _ _ (plug_step k _ _ (US_App _ _ _ (US_App _ _ _ (US_Force chooser)))) (s,o))|].
+ apply observed_choice.
+Qed.
+Lemma checked_prefix σ i code B m : σ i=choice -> forall s k o,
+ check (code++s) k (cmd_at σ (Protocol.prefix i code B m)) o <-> check s k (cmd_at σ m) o.
+Proof.
+ intros E;induction code as [|b code IH];intros s k o;[reflexivity|].
+ destruct b;cbn [app Protocol.prefix];rewrite test_choice by exact E;apply IH.
+Qed.
+Lemma rejects_bit σ i b code B m : σ i=choice -> forall s k o,
+ ~check (negb b::s) k (cmd_at σ (Protocol.prefix i (b::code) B m)) o.
+Proof.
+ destruct b;intros E s k o;cbn [Protocol.prefix];rewrite test_choice by exact E;apply delta_reject.
+Qed.
+Lemma rejects_end σ i code B m : σ i=choice -> forall k o,
+ ~check [] k (cmd_at σ (Protocol.prefix i (true::code) B m)) o.
+Proof. intros E k o;cbn [Protocol.prefix];rewrite test_choice by exact E;apply delta_reject. Qed.
+Lemma app_lam σ A b v k s o :
+ check s k (UApp (cmd_at σ (Lam A b)) v) o <-> check s k (cmd_at (scons v σ) b) o.
+Proof. rewrite <-(inst_body σ);apply checked_pure,US_Beta. Qed.
+Lemma force_lam σ A b v k s o : check s k (invoke (val_at σ (VThunk (Lam A b))) v) o <->
+ check s k (cmd_at (scons v σ) b) o.
+Proof. rewrite <-(app_lam σ A);apply checked_pure,US_App,US_Force. Qed.
+Definition ubind k m := UApp m k.
+Lemma ret_reads σ A v κ k s o : check s k (ubind κ (cmd_at σ (ret A v))) o <->
+ check s k (invoke κ (val_at σ v)) o.
+Proof.
+ unfold ubind,ret. change (check s k (UApp (cmd_at σ (Lam (TU (TArr (ren_vty id shift A) (var_cty 0))) (App (Force (var_vl 0)) (ren_vl id shift shift v)))) κ) o <-> check s k (invoke κ (val_at σ v)) o).
+ rewrite app_lam. unfold cmd_at,val_at,invoke;cbn. rewrite (proj1 erase_ren),renSubst_uv.
+ assert (E : subst_uv (funcomp (scons κ σ) shift) (erv v) = subst_uv σ (erv v)) by (apply ext_uv;reflexivity).
+ reflexivity.
+Qed.
+Definition wire n := repeat true n++[false].
+Fixpoint label n := match n with
+ | 0 => val_at (scons choice blank) (zero 0)
+ | S n => val_at (scons (label n) (scons choice blank)) (successor 1 0)
+ end.
+Lemma zero_label σ i : σ i=choice -> val_at σ (zero i)=label 0.
+Proof. intro E;cbn [label zero val_at prefix pick force_at void erv erc subst_uv subst_uc up_uv_uv].
+ unfold up_uv_uv,funcomp;cbn;rewrite E;reflexivity. Qed.
+Lemma next_label σ i j n : σ i=choice -> σ j=label n -> val_at σ (successor i j)=label (S n).
+Proof. intros E F;cbn [label successor val_at Protocol.prefix pick force_at check_label void erv erc subst_uv subst_uc up_uv_uv].
+ unfold up_uv_uv,funcomp;cbn;rewrite E,F;reflexivity. Qed.
+Lemma label_zero m k s o : check s k (invoke (label 0) (UThunk m)) o <->
+ check (advance s) k (select s m delta) o.
+Proof.
+ change (check s k (invoke (val_at (scons choice blank) (VThunk (Lam (TU answer)
+   (Protocol.prefix 1 [false] answer (force_at 0))))) (UThunk m)) o <-> check (advance s) k (select s m delta) o).
+ rewrite force_lam;cbn [Protocol.prefix];rewrite test_choice by reflexivity. destruct s as [|[|] s];cbn [select hd];try reflexivity;apply checked_pure,US_Force.
+Qed.
+Lemma label_next n m k s o : check s k (invoke (label (S n)) (UThunk m)) o <->
+ check (advance s) k (select s delta (invoke (label n) (UThunk (UForce (UThunk m))))) o.
+Proof.
+ change (check s k (invoke (val_at (scons (label n) (scons choice blank)) (VThunk (Lam (TU answer)
+   (Protocol.prefix 2 [true] answer (check_label 1 answer (force_at 0)))))) (UThunk m)) o <-> check (advance s) k (select s delta (invoke (label n) (UThunk (UForce (UThunk m))))) o).
+ rewrite force_lam;cbn [Protocol.prefix];rewrite test_choice by reflexivity. reflexivity.
+Qed.
+Lemma label_accept n m k s o : check (wire n++s) k (invoke (label n) (UThunk m)) o <-> check s k m o.
+Proof.
+ revert m;induction n;intro m.
+ - rewrite label_zero;reflexivity.
+ - rewrite label_next;cbn [wire repeat app select hd advance tl];rewrite IHn;apply checked_pure,US_Force.
+Qed.
+Lemma label_refuse n j : n<>j -> forall m k s o, ~check (wire j++s) k (invoke (label n) (UThunk m)) o.
+Proof.
+ revert j;induction n as [|n IH];intros [|j] N m k s o;try congruence.
+ - rewrite label_zero;apply delta_reject.
+ - rewrite label_next;apply delta_reject.
+ - rewrite label_next;apply IH;lia.
+Qed.
+Lemma next_fix σ B m s k o : check s k (cmd_at σ (Fix B m)) o <->
+ check s k (cmd_at (scons (UThunk (cmd_at σ (Fix B m))) σ) m) o.
+Proof. rewrite <-(inst_body σ);apply checked_pure,US_Fix. Qed.
+Definition extend_scan σ i := scons (UThunk (cmd_at σ (scan i))) σ.
+Lemma scan_branch σ i : σ i=choice -> forall s k o,
+ check s k (cmd_at σ (scan i)) o <->
+ check (advance s) k (select s
+  (cmd_at (extend_scan σ i) (ret guard (zero (S i))))
+  (cmd_at (extend_scan σ i) (bind guard (FTy guard) (force_at 0)
+        (ret guard (successor (S (S i)) 0))))) o.
+Proof. intros E s k o;unfold scan at 1;rewrite next_fix, test_choice by exact E;reflexivity. Qed.
+Definition scan_k σ i := val_at (extend_scan σ i)
+  (VThunk (Lam guard (ret guard (successor (S (S i)) 0)))).
+Lemma scan_label n : forall σ i, σ i=choice -> forall κ k s o,
+ check (wire n++s) k (ubind κ (cmd_at σ (scan i))) o <->
+ check s k (invoke κ (label n)) o.
+Proof.
+ induction n as [|n IH];intros σ i E κ k s o.
+ - change (check (wire 0++s) (κ::k) (cmd_at σ (scan i)) o <-> check s k (invoke κ (label 0)) o).
+   rewrite (scan_branch _ _ E). change (check s k (ubind κ (cmd_at (extend_scan σ i) (ret guard (zero (S i))))) o <-> check s k (invoke κ (label 0)) o).
+   rewrite ret_reads, zero_label by exact E;reflexivity.
+ - change (check (wire (S n)++s) (κ::k) (cmd_at σ (scan i)) o <-> check s k (invoke κ (label (S n))) o).
+   rewrite (scan_branch _ _ E).
+   change (check (wire n++s) (scan_k σ i::κ::k) (UForce (UThunk (cmd_at σ (scan i)))) o <-> check s k (invoke κ (label (S n))) o).
+   rewrite (checked_pure _ _ _ _ _ (US_Force _)).
+   change (check (wire n++s) (κ::k) (ubind (scan_k σ i) (cmd_at σ (scan i))) o <-> check s k (invoke κ (label (S n))) o).
+   rewrite (IH σ i E). unfold scan_k;rewrite force_lam.
+   change (check s k (ubind κ (cmd_at (scons (label n) (extend_scan σ i)) (ret guard (successor (S (S i)) 0)))) o <-> check s k (invoke κ (label (S n))) o).
+   rewrite ret_reads,(next_label _ _ _ n);[reflexivity|exact E|reflexivity].
+Qed.
+Print Assumptions scan_label.

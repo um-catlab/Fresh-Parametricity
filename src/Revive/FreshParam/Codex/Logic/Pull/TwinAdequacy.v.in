@@ -1,0 +1,68 @@
+(* An observing typed test determines a finite native play. Silent computation
+   may precede each command and may also finish after the last one. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import PLRules Derived Soundness ControlTyped Scripted
+ Encoding Emission LiteralTransfer TwinWorld TwinSimulation TwinRecognition Exposure.
+From Revive.FreshParam.Codex.Nominal Require Import Replay.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Bidirectional.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+
+Lemma follow_silent d h L m n : silent_path m n ->
+ forall st, run st (State d h L m) -> run st (State d h L n).
+Proof.
+ induction 1;intros st R;[exact R|apply IHsilent_path;eapply more;[exact R|constructor;assumption]].
+Qed.
+
+Lemma run_keys origin st : run (start origin) st -> Commands.good_keys (registry st).
+Proof. induction 1;[apply Commands.good_empty|eapply key_invariant;eassumption]. Qed.
+
+Lemma observation_dec n o : {n=observation o}+{n<>observation o}.
+Proof.
+ destruct n,o;cbn;try (left;reflexivity);try (right;discriminate);
+ destruct v;first [left;reflexivity|right;discriminate].
+Qed.
+
+Lemma observed_boundary origin d h L m p word o :
+ FPL ∣ [] ∣ [] ⊢c origin:TObs -> run (start origin) (State d h L m) ->
+ related (State d h L m) p -> observes (encode word) p (observation_code o) ->
+ exists n q, silent_path m n /\ related (State d h L n) q /\
+ observes (encode word) q (observation_code o) /\ boundary h L n o.
+Proof.
+ intros T R (g & Keys & G & C) O.
+ destruct (expose h L m (names g) p (encode word) o (erased_typing _ _ _ T R)
+  (stable_names g) C O) as (n & q & S & V & E & B).
+ exists n,q;split;[exact S|split;[exists g;auto|auto]].
+Qed.
+
+Lemma recognize origin (T:FPL ∣ [] ∣ [] ⊢c origin:TObs) word :
+ forall st p o, run (start origin) st -> script_from (project st) word ->
+ related st p -> observes (encode word) p (observation_code o) ->
+ exists z rest, plays st word z rest /\ program z=observation o.
+Proof.
+ induction word as [|op tail IH];intros [d h L m] p o Reach W Rel Obs.
+ - destruct (observed_boundary _ _ _ _ _ _ _ _ T Reach Rel Obs) as (n & q & S & R & O & B).
+   exists (State d h L n),[];split;[eapply prefix_silent;[exact S|constructor]|].
+   exact (head_end _ _ _ _ _ _ R B O).
+ - destruct (observed_boundary _ _ _ _ _ _ _ _ T Reach Rel Obs) as (n & q & S & R & O & B).
+   destruct (observation_dec n o) as [End|More].
+   + exists (State d h L n),(op::tail);split;[eapply prefix_silent;[exact S|constructor]|exact End].
+   + inversion W as [|a cmd view rest P Tail];subst.
+     assert (At:run (start origin) (State d h L n)) by (eapply follow_silent;eassumption).
+     pose proof (run_keys _ _ At) as K.
+     destruct (head_step d h L n q op tail o view R B More P O) as (z & D).
+     destruct (consume _ _ _ D K view P) as [Step Same].
+     destruct (simulation _ _ _ _ D K (well_scoped _ _ (erased_typing _ _ _ T At)) R)
+       as (v & V & Test).
+     destruct (IH z v o (more _ _ _ At Step) ltac:(rewrite Same;exact Tail) V
+       (proj1 (Test tail _ (valid_observation o)) O)) as (last & rest & Run & End).
+     exists last,rest;split;[eapply prefix_silent;[exact S|eapply (play _ _ _ (Some op));eassumption]|exact End].
+Qed.
+
+Theorem reflect m word o : FPL ∣ [] ∣ [] ⊢c m:TObs -> certified word ->
+ observes (encode word) (emitC m) (observation_code o) ->
+ exists z rest, plays (start m) word z rest /\ program z=observation o.
+Proof.
+ intros T W O;eapply (recognize m T);[constructor|exact W|apply initial_related,T|exact O].
+Qed.
+Print Assumptions reflect.

@@ -1,0 +1,41 @@
+(* One-shot recovery for the first actual opening. Every allocator and
+   canonical method pair lives at the full impredicative generator type;
+   neither method requires equality, copying or any eliminator for X. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+Local Definition X := var_vty 0.
+Local Definition Z := var_cty 0.
+Definition opt X := TAllC (TArr (TU (TArr (ren_vty id shift X) Z)) (TArr (TU Z) Z)).
+Definition kv X := TProd (TU (TArr X (FTy TBool))) (TU (TArr TBool (opt X))).
+Definition gen := TU (TAllV (FTy (kv X))).
+Definition get i := Force (var_vl i).
+Definition spin B := Fix B (get 0).
+(* 100 = ignored allocation, 101 = distinguished allocation,
+   111 = capture payload and restart, 110 = consume captured payload.
+   Zero denotes a refused command, including an exhausted script. *)
+Definition instruction i B a b c d := pick i B (spin B) (pick i B (pick i B a b) (pick i B c d)).
+Definition block A B := VThunk (Lam A (spin B)).
+Definition ignored := VPair (block X (FTy TBool)) (block TBool (opt X)).
+Definition reply := VThunk (Lam X (ret TBool VTru)).
+(* At entry [no,yes,token,inner_cont,x,escape,client,control,choice]. *)
+Definition project_body := instruction 8 Z (spin Z) (spin Z) (App (get 1) (var_vl 4)) (spin Z).
+Definition projected := VThunk (Lam TBool (TLamC (Lam (TU (TArr X Z)) (Lam (TU Z) project_body)))).
+(* At entry [inner_cont,x,escape,client,control,choice]. *)
+Definition replacement := VPair reply projected.
+Definition handoff := App (TAppC (get 2) Z) (VThunk (App (get 3) replacement)).
+Definition collect_body := instruction 5 Z (spin Z) (spin Z) (spin Z) handoff.
+Definition collect := VThunk (Lam X (TLamC (Lam (TU (TArr TBool Z)) collect_body))).
+Definition dormant := VPair collect (block TBool (opt X)).
+Definition callback := VThunk (Lam (escapeTy Z) (App (get 1) dormant)).
+Definition ordinary_alloc := App (get 0) ignored.
+Definition marked_alloc := App (TAppC (get 1) Z) callback.
+Definition alloc_body := instruction 2 Z ordinary_alloc marked_alloc (spin Z) (spin Z).
+Definition allocate := VThunk (TLamV (TLamC (Lam (TU (TArr (kv X) Z)) alloc_body))).
+Lemma admissible_generator : [controlTy;chooseTy] ⊢PLv allocate:gen.
+Proof. tc. Qed.
+Definition actual := subst_uv effects (erv allocate).
+Theorem actual_typed η : vdom (Model.tPV (semV gen) η) actual.
+Proof. exact (fund_val _ _ _ η effects effects admissible_generator (effects_typed η)). Qed.
+Print Assumptions actual_typed.

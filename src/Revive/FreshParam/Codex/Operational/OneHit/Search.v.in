@@ -1,0 +1,141 @@
+(* Reflection of an accepted scripted execution. Quiet source steps either
+   consume a realizer step or erase one type application. The remaining
+   finite script bounds the number of nonquiet events permitted. *)
+From Stdlib Require Import List Lia PeanoNat Arith.Wf_nat.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding Focus Routes Realization PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+Lemma advance_fuel t s p q r : execution t s p r -> p ⤳ q ->
+ exists t', t=S t' /\ execution t' s q r.
+Proof.
+ intros H E;inversion H;subst;[exfalso;eapply uterm_no_step;eassumption| |exfalso;eapply transfer_excludes_pure;eassumption|exfalso;eapply choose_excludes_pure;eassumption].
+ match goal with D:p ⤳ _ |- _ => first [replace q with n by (eapply ustep_det;eassumption)|idtac] end.
+ eexists;split;[reflexivity|].
+ match goal with F:execution _ _ ?n _ |- _ => replace q with n by (eapply ustep_det;eassumption);exact F end.
+Qed.
+Lemma observation_typed L m : FPL ∣ L ∣ [] ⊢c m:TObs -> terminal m -> exists o, m=term o.
+Proof.
+ intros T H;destruct (terminal_obs _ _ _ T H) as [[v ->]| ->]; [|exists uncaught;reflexivity].
+ assert (P:v=VTru \/ v=VFls) by (inversion T;subst;eapply canon_bool;eassumption).
+ destruct P as [->| ->];[exists yes|exists no]; reflexivity.
+Qed.
+Definition boundary R s L m o := exists J n q, clean 0 L m J n /\ cr R n q /\ observes s q (ans o) /\
+ (n=term o \/ exists K t, OpSem.step J n K t /\ view n<>quiet).
+Lemma expose t : forall R, stable R -> forall s L m p o,
+ execution t s p (ans o) -> FPL ∣ L ∣ [] ⊢c m:TObs -> cr R m p -> boundary R s L m o.
+Proof.
+ induction t as [t I] using lt_wf_ind.
+ intros R St s L m p o D T Q. remember (ntappC m) as size eqn:Z. revert L m p D T Q Z.
+ induction size as [size IH] using lt_wf_ind. intros L m p D T Q Eq.
+ destruct (progress _ _ _ _ T) as [V|(J & n & H)].
+ - destruct (observation_typed _ _ T V) as [r ->]. pose proof (end_shape _ _ _ Q) as ->.
+   assert (ans r=ans o) by (eapply (outcome_unique s);[apply end_reached|exists t;exact D]).
+   assert (r=o) by (destruct r,o;cbn in *;congruence). subst;exists L,(term o),(ans o);split;[constructor|];repeat split;auto using end_reached.
+ - destruct (view m) eqn:W.
+   + destruct (silent _ _ _ _ H W _ St _ Q) as (q & [S|[-> Lt]] & V).
+     * destruct (advance_fuel _ _ _ _ _ D S) as (u & -> & Du).
+       destruct (I u ltac:(lia) _ St s _ _ _ _ Du (preservation _ _ _ _ _ H _ _ T) V) as (K & x & y & Path & F).
+       exists K,x,y;split;[eapply Routes.internal;eassumption|exact F].
+     * destruct (IH (ntappC n) ltac:(lia) _ _ _ D (preservation _ _ _ _ _ H _ _ T) V eq_refl) as (K & x & y & Path & F).
+       exists K,x,y;split;[eapply Routes.internal;eassumption|exact F].
+   + exists L,m,p;split;[constructor|split;[exact Q|split;[exists t;exact D|right;exists J,n;split;congruence]]].
+   + exists L,m,p;split;[constructor|split;[exact Q|split;[exists t;exact D|right;exists J,n;split;congruence]]].
+Qed.
+Lemma exposed R s L m p o : stable R -> FPL ∣ L ∣ [] ⊢c m:TObs -> cr R m p ->
+ observes s p (ans o) -> boundary R s L m o.
+Proof. intros St T V [t D];exact (expose t _ St s _ _ _ _ D T V). Qed.
+Lemma clean_then a L m J n : clean a L m J n -> forall b K t, clean b J n K t -> clean (a+b) L m K t.
+Proof. induction 1;intros;cbn;[assumption|eapply Routes.internal;eassumption || eapply IHclean;eassumption| eapply create;eassumption || eapply IHclean;eassumption]. Qed.
+Definition skip s := true::false::false::s.
+Definition select_key s := true::false::true::s.
+Definition capture_key s := true::true::true::s.
+Definition read_key s := true::true::false::s.
+Lemma gate_alloc h b s o :
+ select4 s (call (UThunk (ULam b)) row0) (issue (UThunk (ULam b))) Protocol.loop Protocol.loop = Protocol.loop ->
+ ~ observes s (plug h (fresh b)) o.
+Proof. intros E D;unfold fresh in D;rewrite alloc_site,E in D;eapply loop_never,D. Qed.
+Lemma reject_packet h s to from2 v y n o : from2=forbidden ->
+ ~observes s (plug h (request to (packet (UPair from2 forbidden) v) y n)) o.
+Proof. intros ->;unfold request,inspect;rewrite pair_packet.
+ change (plug h (call2 forbidden v _)) with (plug ((UThunk (ULam (body to (UThunk (ULam y)) (UThunk n))))::h) (call forbidden v)).
+ apply rejected.
+Qed.
+Lemma reject_empty h s to v y n o : ~observes s (plug h (request to (packet row0 v) y n)) o.
+Proof. rewrite ignored_key;eapply reject_packet;reflexivity. Qed.
+Lemma reject_dst h s x v y n o : ~observes s (plug h (request row0 (packet (recovered x) v) y n)) o.
+Proof.
+ unfold request,inspect;rewrite recovered_key,ignored_key,pair_packet,delivery,extract_decoder.
+ change (plug h (call3 forbidden UTru _ _)) with (plug ((UThunk (ULam y))::(UThunk n)::h) (call forbidden UTru)).
+ apply rejected.
+Qed.
+
+Inductive key : uv -> Prop :=
+| ign : key row0
+| active h k : key (marked h k)
+| stored x : key (recovered x).
+Definition disciplined (R:nat->uv->Prop) := forall i v, R i v -> key v.
+Lemma disciplined_select i : disciplined (selective i).
+Proof. intros j v (_ & ->);constructor. Qed.
+Lemma disciplined_state i x : key x -> disciplined (state i x).
+Proof. intros X j v [(_ & ->)|(_ & ->)];[constructor|assumption]. Qed.
+Lemma disciplined_union R T : disciplined R -> disciplined T -> disciplined (united R T).
+Proof. intros X Y i v [H|H];eauto. Qed.
+
+Lemma denied_open h s to from v y n o : term_obs o -> key from -> key to ->
+ andb (Protocol.valid s) (code s)=false ->
+ ~observes s (plug h (request to (packet from v) y n)) o.
+Proof.
+ intros O F T Deny H. destruct F as [|h' k|x].
+ - eapply reject_empty,H.
+ - unfold request,inspect in H. rewrite initial_key,pair_packet,registration_gate in H by exact O.
+   destruct (Protocol.valid s),(code s);cbn [andb] in *;try discriminate;eapply loop_never,H.
+ - unfold request,inspect in H. rewrite recovered_key,pair_packet,delivery in H.
+   destruct T as [|ht kt|xt].
+   + rewrite ignored_key,extract_decoder in H.
+     change (observes s (plug ((UThunk (ULam y))::(UThunk n)::h) (call forbidden UTru)) o) in H. eapply rejected,H.
+   + rewrite initial_key,extract_decoder,inactive_rejected in H.
+     change (observes s (plug ((UThunk (ULam y))::(UThunk n)::h) (call forbidden UTru)) o) in H. eapply rejected,H.
+   + rewrite recovered_key,extract_decoder,projection_gate in H.
+     destruct (Protocol.valid s),(code s);cbn [andb] in *;try discriminate;eapply loop_never,H.
+Qed.
+Definition clean_out L m o := exists k T, clean k L m T (term o).
+Lemma prefix_out a L m J n o : clean a L m J n -> clean_out J n o -> clean_out L m o.
+Proof. intros P (b & T & Q);exists (a+b),T;eapply clean_then;eassumption. Qed.
+Lemma early L m o : m=term o -> clean_out L m o.
+Proof. intros ->;exists 0,L;constructor. Qed.
+Lemma type_clean k L m J n B : clean k L m J n -> FPL ∣ L ∣ [] ⊢c m:B -> FPL ∣ J ∣ [] ⊢c n:B.
+Proof. intros P T;exact (steps_typed _ _ _ _ _ (clean_steps _ _ _ _ _ P) _ T). Qed.
+Lemma prefix_search k : forall R L m p tail o, stable R -> disciplined R ->
+ (forall i, length L<=i<length L+k -> R i row0) ->
+ FPL ∣ L ∣ [] ⊢c m:TObs -> cr R m p -> observes (zeroes k++tail) p (ans o) ->
+ clean_out L m o \/ exists J n q, clean k L m J n /\ cr R n q /\ observes tail q (ans o).
+Proof.
+ induction k as [|k IH];intros R L m p tail o St Discipline Names T Code E.
+ - right;exists L,m,p;split;[constructor|auto].
+ - destruct (exposed R _ _ _ _ _ St T Code E) as (J & u & q & Steps & C & O & [Res|(K & n & H & W)]).
+   + left;eapply prefix_out;[exact Steps|apply early,Res].
+   + pose proof (clean_size _ _ _ _ _ Steps) as Len. pose proof (type_clean _ _ _ _ _ _ Steps T) as Tu.
+     destruct (view u) eqn:Eu;[contradiction| |].
+     * destruct (allocation _ _ _ _ H Eu R q C) as (h & b & -> & Next).
+       rewrite zeroes_next in O;cbn [app] in O;rewrite ignored_creation in O.
+       assert (Rn:=Next R row0 St (fun i v e => e) (Names (length J) ltac:(lia))).
+       pose proof (step_size _ _ _ _ H) as NewLen;rewrite Eu in NewLen.
+       destruct (IH R K n _ tail o St Discipline ltac:(intros;apply Names;lia) (preservation _ _ _ _ _ H _ _ Tu) Rn O)
+         as [Exit|(K' & n' & q' & Tail & Rq & F)].
+       -- left;destruct Exit as (a & S0 & Tail). exists (S a),S0.
+          exact (clean_then _ _ _ _ _ Steps _ _ _ (create _ _ _ _ _ _ _ H Eu Tail)).
+       -- right;exists K',n',q';split;[exact (clean_then _ _ _ _ _ Steps _ _ _ (create _ _ _ _ _ _ _ H Eu Tail))|auto].
+     * destruct (opening _ _ _ _ H _ _ _ Eu _ _ C) as (h & t & f & v & b & alt & -> & Rt & Rf & V & _).
+       exfalso;eapply (denied_open h (zeroes (S k)++tail) t f v b alt (ans o));
+       [apply ans_observed|eapply Discipline,Rf|eapply Discipline,Rt|reflexivity|exact O].
+Qed.
+Lemma finished R L m p o : stable R -> disciplined R -> FPL ∣ L ∣ [] ⊢c m:TObs ->
+ cr R m p -> observes [] p (ans o) -> clean_out L m o.
+Proof.
+ intros St D T C E;destruct (exposed _ _ _ _ _ _ St T C E) as (J & u & q & Path & Cq & Obs & [Eq|(K & n & H & W)]).
+ - eapply prefix_out;[exact Path|apply early,Eq].
+ - destruct (view u) eqn:Eu;[contradiction| |].
+   + destruct (allocation _ _ _ _ H Eu _ _ Cq) as (h & b & -> & _);exfalso;eapply (gate_alloc h b [] (ans o));[reflexivity|exact Obs].
+   + destruct (opening _ _ _ _ H _ _ _ Eu _ _ Cq) as (h & t & f & v & b & alt & -> & Rt & Rf & V & _).
+     exfalso;eapply (denied_open h [] t f v b alt (ans o));[apply ans_observed|eapply D,Rf|eapply D,Rt|reflexivity|exact Obs].
+Qed.

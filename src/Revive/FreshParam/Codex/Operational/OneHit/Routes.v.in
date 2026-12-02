@@ -1,0 +1,102 @@
+(* A clean path may allocate arbitrarily and has no dynamic elimination.
+   Splitting at the matched name finds its unique dynamic allocation even
+   when one syntactic allocation site is executed more than once. *)
+From Stdlib Require Import List Lia PeanoNat.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding Focus PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+
+Inductive clean : nat -> list vty -> cm -> list vty -> cm -> Prop :=
+| finish L m : clean 0 L m L m
+| internal k L m J n K last : OpSem.step L m J n -> view m=quiet -> clean k J n K last -> clean k L m K last
+| create k L m J n K last : OpSem.step L m J n -> view m=alloc -> clean k J n K last -> clean (S k) L m K last.
+Lemma step_size L m J n : OpSem.step L m J n -> length J=length L + match view m with alloc => 1 | _ => 0 end.
+Proof. induction 1;cbn [view];try assumption;rewrite ?length_app;cbn;lia. Qed.
+Lemma clean_size k L m J n : clean k L m J n -> length J=length L+k.
+Proof. induction 1;[lia|pose proof (step_size _ _ _ _ H) as Len;rewrite H0 in Len;lia|pose proof (step_size _ _ _ _ H) as Len;rewrite H0 in Len;lia]. Qed.
+Lemma clean_steps k L m J n : clean k L m J n -> OpSem.steps L m J n.
+Proof. induction 1;eauto using OpSem.steps. Qed.
+Lemma split_creation k L m J n : clean k L m J n -> forall i, length L<=i<length J ->
+ exists a S s T t b, clean a L m S s /\ length S=i /\ OpSem.step S s T t /\ view s=alloc /\ clean b T t J n.
+Proof.
+ induction 1;intros i E;[lia| |];pose proof (step_size _ _ _ _ H) as Len;rewrite H0 in Len.
+ - destruct (IHclean i ltac:(lia)) as (a & K1 & s & T & t & b & P & Q & A & X & Z).
+   exists a,K1,s,T,t,b;repeat split;auto;eapply internal;eassumption.
+ - destruct (Nat.eq_dec (length L) i) as [<-|NE].
+   + exists 0,L,m,J,n,k;repeat split;auto;constructor.
+   + destruct (IHclean i ltac:(lia)) as (a & K1 & s & T & t & b & P & Q & A & X & Z).
+     exists (S a),K1,s,T,t,b;repeat split;auto;eapply create;eassumption.
+Qed.
+Lemma hit_allocated L m J n : OpSem.step L m J n -> forall i j x, view m=open i j x ->
+ forall B, FPL ∣ L ∣ [] ⊢c m:B -> i<length L /\ j<length L.
+Proof.
+ induction 1;intros i j x E B0 T;cbn [view] in E;try discriminate.
+ all: try solve [inversion T;subst;eapply IHstep;eassumption].
+ all: injection E as <- <- <-;inversion T;subst.
+ all: repeat match goal with
+ | V : FPL ∣ _ ∣ _ ⊢v VInj _ _ : _ |- _ => inversion V;subst;clear V
+ | V : FPL ∣ _ ∣ _ ⊢v VName _ : _ |- _ => inversion V;subst;clear V end.
+ all: split;apply nth_error_Some;congruence.
+Qed.
+
+Fixpoint zeroes k := match k with O => [] | S n => true::false::false::zeroes n end.
+Lemma zeroes_next k : zeroes (S k)=true::false::false::zeroes k. Proof. reflexivity. Qed.
+Lemma ignored_creation h b tail o : observes (true::false::false::tail) (plug h (fresh b)) o <->
+ observes tail (plug h (usubst1 b row0)) o.
+Proof. unfold fresh;rewrite alloc_site;unfold remaining,select4,Protocol.valid,code,column,advance;cbn [hd tl];unfold call.
+ rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _))), (local_pure h _ _ (US_Beta _ _));reflexivity.
+Qed.
+Lemma marked_creation h b tail o : term_obs o -> observes (true::false::true::tail) (plug h (fresh b)) o <->
+ observes tail (plug h (usubst1 b (marked h (UThunk (ULam b))))) o.
+Proof. intro O. unfold fresh; rewrite alloc_site;unfold remaining,select4,Protocol.valid,code,column,advance;cbn [hd tl];rewrite marked_enter by assumption;unfold call.
+ rewrite (local_pure h _ _ (US_App _ _ _ (US_Force _))), (local_pure h _ _ (US_Beta _ _));reflexivity. Qed.
+Lemma improves_observe p q m n s o : improves p q m n -> (observes s p o <-> observes s q o).
+Proof. intros [E|[-> _]];[exact (pure_prefix _ _ E (s,o))|reflexivity]. Qed.
+Lemma traverse k L m J n : clean k L m J n -> forall R, stable R ->
+ (forall i, length L<=i<length J -> R i row0) -> forall p, cr R m p ->
+ exists q, cr R n q /\ forall tail o, observes (zeroes k++tail) p o <-> observes tail q o.
+Proof.
+ induction 1;intros R St Ns p T;[exists p;split;auto;intros;reflexivity| |].
+ - destruct (silent _ _ _ _ H H0 R St p T) as (q & I & Rq).
+   pose proof (step_size _ _ _ _ H) as Len;rewrite H0 in Len.
+   destruct (IHclean R St ltac:(intros;apply Ns;lia) _ Rq) as (r & Rr & F).
+   exists r;split;[exact Rr|intros;rewrite (improves_observe _ _ _ _ _ _ I);apply F].
+ - destruct (allocation _ _ _ _ H H0 R _ T) as (h & b & -> & C).
+   pose proof (step_size _ _ _ _ H) as Len;rewrite H0 in Len.
+   pose proof (clean_size _ _ _ _ _ H1) as Final.
+   pose proof (C R row0 St (fun i v z => z) (Ns (length L) ltac:(lia))) as Rq.
+   destruct (IHclean R St ltac:(intros;apply Ns;lia) _ Rq) as (r & Rr & F).
+   exists r;split;[exact Rr|intros;rewrite zeroes_next;cbn [app];rewrite ignored_creation;apply F].
+Qed.
+
+Definition selective (i:nat) j w := i<>j /\ w=row0.
+Definition state i f j w := selective i j w \/ (i=j /\ w=f).
+Definition united (K J:nat->uv->Prop) i v := K i v \/ J i v.
+Lemma fixed_ignored : closedV row0. Proof. intro;reflexivity. Qed.
+Lemma fixed_escape h : Forall closedV h -> closedV (escape h).
+Proof.
+ intros F e;rewrite subst_escape;f_equal. induction F;cbn;[reflexivity|f_equal;auto].
+Qed.
+Lemma fixed_marked h k : Forall closedV h -> closedV k -> closedV (marked h k).
+Proof.
+ intros F K e. unfold marked,value. rewrite substSubst_uv. apply ext_uv. intros [|[|[|[|i]]]];
+ cbn [funcomp scons];[apply fixed_escape,F|apply K|reflexivity..].
+Qed.
+Lemma fixed_recovered x : closedV x -> closedV (recovered x).
+Proof. intros X e;unfold recovered,value. rewrite substSubst_uv;apply ext_uv. intros [|[|[|[|[|[|i]]]]]];
+ cbn [funcomp prepared scons kenv effects]; first [apply X|reflexivity]. Qed.
+Lemma stable_select i : stable (selective i).
+Proof. intros j v (_ & ->);apply fixed_ignored. Qed.
+Lemma stable_state i f : closedV f -> stable (state i f).
+Proof. intros C j v [H|(_ & ->)];[apply (stable_select _ _ _ H)|exact C]. Qed.
+Lemma stable_united R T : stable R -> stable T -> stable (united R T).
+Proof. intros A B i v [D|D];eauto. Qed.
+Inductive result := yes | no | uncaught.
+Definition term o := match o with yes => Halt VTru | no => Halt VFls | uncaught => Err end.
+Definition ans o := match o with yes => UHalt UTru | no => UHalt UFls | uncaught => UErr end.
+Lemma ans_observed o : term_obs (ans o).
+Proof. destruct o;unfold term_obs;tauto. Qed.
+Lemma end_shape R o p : cr R (term o) p -> p=ans o.
+Proof. destruct o;inversion 1;subst;try reflexivity;match goal with H:vr _ _ _ |- _ => inversion H;reflexivity end. Qed.
+Lemma end_reached s o : observes s (ans o) (ans o).
+Proof. exists 0;apply done;destruct o;constructor. Qed.

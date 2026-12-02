@@ -1,0 +1,189 @@
+(* Compatibility of the PL model on open raw realizers. This lifts its
+   ordinary term constructors to arbitrary semantic inputs supplied by a
+   compiled native observer, including thunks that use the typed generator. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Once Protocol Encoding PLRules Derived Soundness ControlTyped Scripted Dialogue.
+Import ListNotations.
+
+Definition rawC Γ (X Y:uc) B : Prop :=
+  forall ρ γ γ', wf ρ -> Grel ρ Γ γ γ' -> tRC (semC B) ρ (subst_uc γ X) (subst_uc γ' Y).
+Definition rawV Γ (V W:uv) A : Prop :=
+  forall ρ γ γ', wf ρ -> Grel ρ Γ γ γ' -> tRV (semV A) ρ (subst_uv γ V) (subst_uv γ' W).
+
+Lemma rawC_dom Γ X Y B ρ γ γ' : rawC Γ X Y B -> wf ρ -> Grel ρ Γ γ γ' ->
+  tPC (semC B) (eL ρ) (subst_uc γ X) (subst_uc γ X) /\
+  tPC (semC B) (eR ρ) (subst_uc γ' Y) (subst_uc γ' Y).
+Proof.
+  intros H Hρ HG. split.
+  - exact (cdom_l _ _ _ (diag_domC _ _ _ _ (H _ _ _ (wf_diag (eL ρ)) (Grel_diagL _ _ _ _ HG)))).
+  - exact (cdom_r _ _ _ (diag_domC _ _ _ _ (H _ _ _ (wf_diag (eR ρ)) (Grel_diagR _ _ _ _ HG)))).
+Qed.
+
+Lemma rawV_dom Γ V W A ρ γ γ' : rawV Γ V W A -> wf ρ -> Grel ρ Γ γ γ' ->
+  tPV (semV A) (eL ρ) (subst_uv γ V) (subst_uv γ V) /\
+  tPV (semV A) (eR ρ) (subst_uv γ' W) (subst_uv γ' W).
+Proof.
+  intros H Hρ HG. split.
+  - exact (vdom_l _ _ _ (diag_domV _ _ _ _ (H _ _ _ (wf_diag (eL ρ)) (Grel_diagL _ _ _ _ HG)))).
+  - exact (vdom_r _ _ _ (diag_domV _ _ _ _ (H _ _ _ (wf_diag (eR ρ)) (Grel_diagR _ _ _ _ HG)))).
+Qed.
+
+(* ---------- Compatibility ---------- *)
+
+Lemma c_force Γ V W B : rawV Γ V W (TU B) -> rawC Γ (UForce V) (UForce W) B.
+Proof.
+  intros H ρ γ γ' Hρ HG. cbn. destruct (rawV_dom _ _ _ _ _ _ _ H Hρ HG) as [DL DR].
+  pose proof (H ρ γ γ' Hρ HG) as (c & d & E1 & E2 & Hcd).
+  rewrite E1 in DL. rewrite E2 in DR.
+  destruct DL as (c1 & c2 & F1 & F2 & Hc). injection F1 as <-. injection F2 as <-.
+  destruct DR as (d1 & d2 & G1 & G2 & Hd). injection G1 as <-. injection G2 as <-.
+  rewrite E1, E2. exact (rc_expand1 B ρ _ _ _ _ Hρ (US_Force c) (US_Force d) Hc Hd Hcd).
+Qed.
+
+Lemma c_lam Γ A X Y B : rawC (A :: Γ) X Y B -> rawC Γ (ULam X) (ULam Y) (TArr A B).
+Proof.
+  intros H ρ γ γ' Hρ HG. cbn. intros v w Hv Hw Hvw.
+  pose proof (Grel_cons _ _ _ _ _ _ _ HG Hvw Hv Hw) as HG'.
+  destruct (rawC_dom _ _ _ _ _ _ _ H Hρ HG') as [DL DR].
+  apply (rc_expand1 B ρ _ _ _ _ Hρ (US_Beta _ _) (US_Beta _ _)); rewrite !usubst1_up; [exact DL | exact DR |].
+  exact (H _ _ _ Hρ HG').
+Qed.
+
+Lemma c_app Γ X Y V W A B : rawC Γ X Y (TArr A B) -> rawV Γ V W A -> rawC Γ (UApp X V) (UApp Y W) B.
+Proof.
+  intros HX HV ρ γ γ' Hρ HG. destruct (rawV_dom _ _ _ _ _ _ _ HV Hρ HG) as [DL DR].
+  exact (HX ρ γ γ' Hρ HG _ _ DL DR (HV ρ γ γ' Hρ HG)).
+Qed.
+
+Lemma c_tlamV Γ X Y B : rawC (shiftV Γ) X Y B -> rawC Γ X Y (TAllV B).
+Proof. intros H ρ γ γ' Hρ HG. cbn. intros P Q R HR. apply H; [apply wf_rconsV; assumption | apply Grel_shiftV, HG]. Qed.
+
+Lemma c_tappV Γ X Y B A : rawC Γ X Y (TAllV B) -> rawC Γ X Y (vinst B A).
+Proof.
+  intros H ρ γ γ' Hρ HG.  apply (sem_vinst B A ρ). pose proof (H ρ γ γ' Hρ HG) as H1. cbn in H1.
+  apply H1, (tRV_sat (semV A) ρ Hρ).
+Qed.
+
+Lemma c_tlamC Γ X Y B : rawC (shiftC Γ) X Y B -> rawC Γ X Y (TAllC B).
+Proof. intros H ρ γ γ' Hρ HG. cbn. intros P Q R HR HC. apply H; [apply wf_rconsC; assumption | apply Grel_shiftC, HG]. Qed.
+
+Lemma c_tappC Γ X Y B B' : rawC Γ X Y (TAllC B) -> rawC Γ X Y (cinst B B').
+Proof.
+  intros H ρ γ γ' Hρ HG.  apply (sem_cinst B B' ρ). pose proof (H ρ γ γ' Hρ HG) as H1. cbn in H1.
+  apply H1; [apply (tRC_sat (semC B') ρ Hρ) | apply (tRC_closed (semC B') ρ Hρ)].
+Qed.
+
+Lemma c_recB Γ V W M M' N N' B :
+  rawV Γ V W TBool -> rawC Γ M M' B -> rawC Γ N N' B -> rawC Γ (URecB V M N) (URecB W M' N') B.
+Proof.
+  intros HV HM HN ρ γ γ' Hρ HG. cbn. pose proof (HV ρ γ γ' Hρ HG) as Hb. cbn in Hb.
+  destruct Hb as [[E1 E2] | [E1 E2]]; rewrite E1, E2.
+  - destruct (rawC_dom _ _ _ _ _ _ _ HM Hρ HG) as [DL DR].
+    exact (rc_expand1 B ρ _ _ _ _ Hρ (US_RecT _ _) (US_RecT _ _) DL DR (HM ρ γ γ' Hρ HG)).
+  - destruct (rawC_dom _ _ _ _ _ _ _ HN Hρ HG) as [DL DR].
+    exact (rc_expand1 B ρ _ _ _ _ Hρ (US_RecF _ _) (US_RecF _ _) DL DR (HN ρ γ γ' Hρ HG)).
+Qed.
+
+Lemma c_recProd Γ V W M N A A' B :
+  rawV Γ V W (TProd A A') -> rawC (A' :: A :: Γ) M N B -> rawC Γ (URecProd V M) (URecProd W N) B.
+Proof.
+  intros HV HM ρ γ γ' Hρ HG. cbn. destruct (rawV_dom _ _ _ _ _ _ _ HV Hρ HG) as [DL DR].
+  pose proof (HV ρ γ γ' Hρ HG) as (v1 & v2 & w1 & w2 & E1 & E2 & H1 & H2).
+  rewrite E1 in DL. rewrite E2 in DR.
+  destruct DL as (a1 & a2 & b1 & b2 & F1 & F2 & Ha1 & Ha2). injection F1 as <- <-. injection F2 as <- <-.
+  destruct DR as (c1 & c2 & d1 & d2 & G1 & G2 & Hc1 & Hc2). injection G1 as <- <-. injection G2 as <- <-.
+  rewrite E1, E2.
+  pose proof (Grel_cons _ _ _ _ _ _ _ (Grel_cons _ _ _ _ _ _ _ HG H1 Ha1 Hc1) H2 Ha2 Hc2) as HG'.
+  destruct (rawC_dom _ _ _ _ _ _ _ HM Hρ HG') as [DL DR].
+  apply (rc_expand1 B ρ _ _ _ _ Hρ (US_RecProd _ _ _) (US_RecProd _ _ _)); rewrite !usubst2_up; [exact DL | exact DR |].
+  exact (HM _ _ _ Hρ HG').
+Qed.
+
+Lemma c_halt Γ V W : rawV Γ V W TBool -> rawC Γ (UHalt V) (UHalt W) TObs.
+Proof.
+  intros HV ρ γ γ' Hρ HG. cbn. pose proof (HV ρ γ γ' Hρ HG) as Hb. cbn in Hb.
+  destruct Hb as [[E1 E2] | [E1 E2]]; rewrite E1, E2; apply TT_incl; right; right; do 2 eexists;
+    (split; [split; [constructor | constructor] |]); (split; [split; [constructor | constructor] |]);
+    (split; [discriminate |]); (split; [discriminate |]);
+    eexists; (split; [reflexivity | split; [reflexivity |]]);
+    first [left; split; reflexivity | right; split; reflexivity].
+Qed.
+
+Lemma c_fix Γ B M N : rawC (TU B :: Γ) M N B -> rawC Γ (UFix M) (UFix N) B.
+Proof.
+  intros H ρ γ γ' Hρ HG. cbn.
+  set (ML := subst_uc (up_uv_uv γ) M). set (NR := subst_uc (up_uv_uv γ') N).
+  assert (Happ : forall n, tRC (semC B) ρ (UFixN n ML) (UFixN n NR) /\
+                           tPC (semC B) (eL ρ) (UFixN n ML) (UFixN n ML) /\
+                           tPC (semC B) (eR ρ) (UFixN n NR) (UFixN n NR)).
+  { induction n as [| n (H1 & H2 & H3)].
+    - split; [| split]; [apply (closedR_fix0 _ _ _ _ _ (tRC_closed _ ρ Hρ)) | |]; apply per_fix0.
+    - assert (HG' : Grel ρ (TU B :: Γ) (scons (UThunk (UFixN n ML)) γ) (scons (UThunk (UFixN n NR)) γ')).
+      { apply Grel_cons; [exact HG | | |]; cbn; do 2 eexists; (split; [reflexivity | split; [reflexivity |]]);
+          first [exact H1 | exact H2 | exact H3]. }
+      destruct (rawC_dom _ _ _ _ _ _ _ H Hρ HG') as [DL DR].
+      assert (DL' : tPC (semC B) (eL ρ) (usubst1 ML (UThunk (UFixN n ML))) (usubst1 ML (UThunk (UFixN n ML))))
+        by (unfold ML; rewrite usubst1_up; exact DL).
+      assert (DR' : tPC (semC B) (eR ρ) (usubst1 NR (UThunk (UFixN n NR))) (usubst1 NR (UThunk (UFixN n NR))))
+        by (unfold NR; rewrite usubst1_up; exact DR).
+      split; [| split].
+      + apply (rc_expand B ρ _ _ _ _ Hρ (fixN_step n ML) (fixN_step n NR) DL' DR').
+        unfold ML, NR. rewrite !usubst1_up. exact (H _ _ _ Hρ HG').
+      + exact (per_expand _ _ _ _ _ (fixN_step n ML) (fixN_step n ML) DL').
+      + exact (per_expand _ _ _ _ _ (fixN_step n NR) (fixN_step n NR) DR'). }
+  apply (closedR_fix_approx _ _ _ _ _ (tRC_closed _ ρ Hρ)); [| | intros n; apply (Happ n)];
+    apply per_fix_approx; intros n; apply (Happ n).
+Qed.
+
+Lemma v_pair Γ V V' W W' A A' : rawV Γ V V' A -> rawV Γ W W' A' -> rawV Γ (UPair V W) (UPair V' W') (TProd A A').
+Proof.
+  intros H1 H2 ρ γ γ' Hρ HG. cbn. do 4 eexists.
+  split; [reflexivity | split; [reflexivity | split; [apply H1 | apply H2]; assumption]].
+Qed.
+
+Lemma v_thunk Γ M N B : rawC Γ M N B -> rawV Γ (UThunk M) (UThunk N) (TU B).
+Proof. intros H ρ γ γ' Hρ HG. cbn. do 2 eexists. split; [reflexivity | split; [reflexivity | apply H; assumption]]. Qed.
+
+
+Lemma raw_var G i A : nth_error G i=Some A -> rawV G (var_uv i) (var_uv i) A.
+Proof. intros T ρ γ δ W Gd. exact (proj1 (Gd _ _ T)). Qed.
+Lemma raw_true G : rawV G UTru UTru TBool.
+Proof. intros ρ γ δ W Gd;left;auto. Qed.
+Lemma raw_false G : rawV G UFls UFls TBool.
+Proof. intros ρ γ δ W Gd;right;auto. Qed.
+Lemma raw_err G B : rawC G UErr UErr B.
+Proof. intros ρ γ δ W Gd;exact (closedR_err _ _ _ (tRC_closed (semC B) ρ W) (per_err _) (per_err _)). Qed.
+Lemma raw_rename G D a b g p q B : ren_ok a b g G D -> rawC G p q B ->
+ rawC D (ren_uc g p) (ren_uc g q) (ren_cty a b B).
+Proof.
+ intros E R ρ γ δ W HG;rewrite !renSubst_uc;apply (proj2 sem_ren B);apply R.
+ - destruct W as [WV WC];split;intro i;[exact (WV (a i))|exact (WC (b i))].
+ - intros i A H;specialize (E i);rewrite H in E. destruct (HG (g i) _ E) as (T & L & K).
+   split;[apply (proj1 sem_ren A a b ρ),T|split;apply (sem_renP_V A a b);assumption].
+Qed.
+Lemma raw_value_rename G D a b g p q A : ren_ok a b g G D -> rawV G p q A ->
+ rawV D (ren_uv g p) (ren_uv g q) (ren_vty a b A).
+Proof.
+ intros E R ρ γ δ W HG;rewrite !renSubst_uv;apply (proj1 sem_ren A);apply R.
+ - destruct W as [WV WC];split;intro i;[exact (WV (a i))|exact (WC (b i))].
+ - intros i X H;specialize (E i);rewrite H in E. destruct (HG (g i) _ E) as (T & L & K).
+   split;[apply (proj1 sem_ren X a b ρ),T|split;apply (sem_renP_V X a b);assumption].
+Qed.
+Lemma raw_weaken G D g p q A : (forall i,nth_error D (g i)=nth_error G i) -> rawV G p q A ->
+ rawV D (ren_uv g p) (ren_uv g q) A.
+Proof.
+ intros E H;rewrite <-(rinstId'_vty A) at 1;eapply raw_value_rename;[|exact H].
+ intro i;rewrite E;destruct (nth_error G i);[cbn;now rewrite rinstId'_vty|reflexivity].
+Qed.
+Definition fixed_env := PEnv (fun _=>boolPER) (fun _=>obsC).
+Lemma ground_env ρ : req (renv_subst (fun _=>TBool) (fun _=>TObs) ρ) (diag fixed_env).
+Proof. split;[split|split;[split|split]];intros n x y;reflexivity. Qed.
+Lemma closed_generator G : rawV G actual actual gen.
+Proof.
+ intros ρ γ δ W HG;rewrite (actual_closed γ),(actual_closed δ).
+ change (Model.tRV (semV (subst_vty (fun _=>TBool) (fun _=>TObs) gen)) ρ actual actual).
+ apply (proj1 sem_subst gen).
+ apply (tRV_ext (semV gen) _ _ (ground_env ρ)).
+ apply (tRV_id (semV gen)),actual_typed.
+Qed.

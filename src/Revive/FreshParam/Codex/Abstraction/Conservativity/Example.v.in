@@ -1,0 +1,111 @@
+(* Representation independence for ∃X. X × U(X → Obs).
+   One package stores true and returns the supplied Boolean. The other
+   stores (true,false) and returns the first Boolean. A client can call
+   either public method on any value it obtains at the abstract type. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLExamples CtxEquiv Translate.
+From Revive.FreshParam.Codex Require Import Representation.
+From Revive.FreshParam.Codex.Abstraction Require Import Object.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Transfer.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition bits := TProd TBool TBool.
+Definition bit_read := VThunk (Lam TBool (Halt (var_vl 0))).
+Definition pair_read := VThunk (Lam bits (RecProd (var_vl 0) (Halt (var_vl 1)))).
+Definition data1 := VPair VTru bit_read.
+Definition data2 := VPair (VPair VTru VFls) pair_read.
+Definition left_package := package fields TBool data1.
+Definition right_package := package fields bits data2.
+Definition paired := LLamV TBool (LLamV bits (PEq bits (var_vl 0) (VPair (var_vl 1) VFls))).
+Definition testC := TAllV (TArr fields (var_cty 0)).
+Definition ctx := [TU testC].
+
+(* After logical beta normalization, the existential and conjunction are
+   their impredicative encodings. Introduce a witness or two conjuncts by
+   applying the supplied elimination continuation. *)
+Ltac head_hyp :=
+ match goal with |- ?g ⨾ ?d ⨾ (?p :: ?ps) ⊩ _ =>
+ constr:(D_Hyp g d (p::ps) p (or_introl eq_refl)) end.
+Ltac witness_value v :=
+ apply D_AllLI,D_ImpI;
+ let E:=head_hyp in let V:=fresh "at_witness" in
+ pose proof (D_AllVE _ _ _ _ _ v E ltac:(tc)) as V;vm_compute in V;
+ eapply D_ImpE;[exact V|clear V].
+Ltac conjunction :=
+ apply D_AllLI,D_ImpI;
+ let E:=head_hyp in
+ eapply D_ImpE;[eapply D_ImpE;[exact E|]|].
+Lemma reads_related Δ Φ :
+ let Γ:=bits::TBool::ctx in
+ Γ ⨾ Δ ⨾ Φ ⊩ PEq bits (var_vl 0) (VPair (var_vl 1) VFls) ->
+ Γ ⨾ Δ ⨾ Φ ⊩ PEqC TObs (App (Force bit_read) (var_vl 1)) (App (Force pair_read) (var_vl 0)).
+Proof.
+ intros Γ H.
+ assert (bit_answer:Γ ⨾ Δ ⨾ Φ ⊩ PEqC TObs (App (Force bit_read) (var_vl 1)) (Halt (var_vl 1))).
+ { eapply eq_trans;[apply (force_thunk_app _ _ _ _ _ TBool);tc| |tc].
+   apply (D_BetaLam _ _ _ TBool (Halt (var_vl 0)));tc. }
+ assert (pair_answer:Γ ⨾ Δ ⨾ Φ ⊩ PEqC TObs (App (Force pair_read) (var_vl 0)) (Halt (var_vl 1))).
+ { eapply eq_trans;[apply (force_thunk_app _ _ _ _ _ bits);tc| |tc].
+   eapply eq_trans;[apply (D_BetaLam _ _ _ bits (RecProd (var_vl 0) (Halt (var_vl 1))));tc| |tc].
+   pose proof (eq_cong Γ Δ Φ bits (TU TObs) (VThunk (RecProd (var_vl 0) (Halt (var_vl 1))))
+     (var_vl 0) (VPair (var_vl 1) VFls) ltac:(tc) ltac:(tc) H) as makes_pair.
+   eapply eq_trans;[exact makes_pair| |tc]. apply (D_BetaProd _ _ _ _ _ (Halt (var_vl 1)) TBool TBool);tc. }
+ eapply eq_trans;[exact bit_answer| |tc];apply eq_sym;[tc|exact pair_answer].
+Qed.
+Lemma source_eq :
+ [] ⨾ [] ⨾ [] ⊩ PEqC (existential fields) left_package right_package.
+Proof.
+ apply D_XiTLamC;[ltc|];apply D_XiLam;[ltc|].
+ change (ctx ⨾ [] ⨾ [] ⊩ PEqC (var_cty 0)
+ (App (TAppV (Force (var_vl 0)) TBool) data1)
+ (App (TAppV (Force (var_vl 0)) bits) data2)).
+ assert (P:ctx ⨾ [] ⨾ [] ⊩ appC (relC testC eqEnv) (Force (var_vl 0)) (Force (var_vl 0))).
+ { apply (D_IffE2 _ _ _ _ (PEqC testC (Force (var_vl 0)) (Force (var_vl 0))));
+   [apply D_IdExtC;tc|ltc|apply D_Refl;tc]. }
+ (* The two eliminator calls are related at Bool and Bool × Bool by
+    R(x,y) iff y = (x,false). Apply the resulting function relation to
+    the two public records. *)
+ norm P.
+ pose proof (D_AllTVE _ _ _ _ TBool P eq_refl) as P1;norm P1.
+ pose proof (D_AllTVE _ _ _ _ bits P1 eq_refl) as P2;norm P2.
+ pose proof (D_AllLE _ _ _ _ _ paired P2 ltac:(ltc)) as P3;norm P3.
+ pose proof (D_AllVE _ _ _ _ _ data1 P3 ltac:(tc)) as P4;norm P4.
+ pose proof (D_AllVE _ _ _ _ _ data2 P4 ltac:(tc)) as P5;norm P5.
+ match type of P5 with _ ⨾ _ ⨾ _ ⊩ ?f ⇒ _ => assert (F:ctx ⨾ [] ⨾ [] ⊩ f) end.
+ { (* The initial states are related by reflexivity. On related states
+      the public methods give equal observations, by reads_related. *)
+   clear P P1 P2 P3 P4 P5.
+   witness_value VTru. witness_value bit_read.
+   witness_value (VPair VTru VFls). witness_value pair_read.
+   conjunction;[apply D_Refl;tc|].
+   conjunction;[apply D_Refl;tc|].
+   conjunction;[apply D_Refl;tc|].
+   apply D_AllVI,D_AllVI,D_ImpI. apply reads_related,D_Hyp. left;reflexivity.
+ }
+ pose proof (D_ImpE _ _ _ _ _ P5 F) as H.
+ clear P P1 P2 P3 P4 P5 F.
+ (* Identity extension relates thunks. The beta rules remove the two
+    administrative thunks around each type instance. *)
+ Ltac unthunk A :=
+   eapply eq_trans;[apply (force_thunk_app _ _ _ _ _ (TProd A (TU (TArr A TObs))));tc| |tc];
+   apply (D_CongApp _ _ _ (TProd A (TU (TArr A TObs))));[|tc];
+   apply (D_CongTAppV _ _ _ (TArr fields (var_cty 0)));[apply D_BetaU;tc|reflexivity].
+ assert (L:ctx ⨾ [] ⨾ [] ⊩ PEqC (var_cty 0)
+    (App (Force (VThunk (TAppV (Force (VThunk (Force (var_vl 0)))) TBool))) data1)
+    (App (TAppV (Force (var_vl 0)) TBool) data1)) by (unthunk TBool).
+ assert (R:ctx ⨾ [] ⨾ [] ⊩ PEqC (var_cty 0)
+    (App (Force (VThunk (TAppV (Force (VThunk (Force (var_vl 0)))) bits))) data2)
+    (App (TAppV (Force (var_vl 0)) bits) data2)) by (unthunk bits).
+ eapply eq_trans;[eapply eq_sym;[|exact L];tc| |tc].
+ eapply eq_trans;[exact H|exact R|tc].
+Qed.
+Theorem contextual_eq :
+ [] ⊢FPL WG [] (existential fields) (trc left_package) ≅
+         WG [] (existential fields) (trc right_package) : trC (existential fields).
+Proof.
+ apply (Transfer.wrapped [] (existential fields) left_package right_package);[constructor|reflexivity|tc|tc|exact source_eq].
+Qed.
+Print Assumptions source_eq.
+Print Assumptions contextual_eq.

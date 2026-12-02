@@ -1,0 +1,95 @@
+(* A physical key is represented by an immutable pair of methods.  Its
+   defining continuation and its pending message are related separately.
+   Both relations are monotone under allocation of further physical keys. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLRules Derived Soundness ControlTyped Scripted Encoding Focus TwinSpines TwinMethods.
+From Revive.FreshParam.Codex.Nominal Require Import Replay.
+From Revive.FreshParam.Codex.Logic.Worlds Require Import CastDepth.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Machine Bidirectional.
+From Revive.FreshParam.Codex.Logic.Pull Require Commands.
+Import ListNotations.
+
+Record owner := Owner { label_at_birth:nat; tower:list uv; client_body:uc }.
+Definition client a := UThunk (ULam (client_body a)).
+Definition environment a := TwinMethods.frame (label_at_birth a) (tower a) (client a).
+Inductive message := vacant | pending (k:list uv) (b:uc) | filled (v:uv).
+Definition send_out m := match m with
+ | pending k b => take_after k (UThunk (ULam b)) | _ => blank_out end.
+Definition receive_in m := match m with filled v => represent v | _ => blank_in end.
+Record token := Token { maker:owner; slot:message }.
+Definition value p z := dict (environment (maker z)) p (send_out (slot z)) (receive_in (slot z)).
+Definition ledger := list (nat*(cell*token)).
+Definition forget (g:ledger) : table := map (fun x=>(fst x,fst (snd x))) g.
+Definition names (g:ledger) p v : Prop :=
+ exists c z, In (p,(c,z)) g /\ v=value p z /\ closedV v.
+Lemma stable_names g : Encoding.stable (names g).
+Proof. intros p v (c&z&I&E&C);exact C. Qed.
+Lemma extend_names g i c z : extension (names g) (names ((i,(c,z))::g)).
+Proof. intros p v (b&w&I&E&C);exists b,w;split;[right;exact I|auto]. Qed.
+Lemma new_name g p c z : closedV (value p z) -> names ((p,(c,z))::g) p (value p z).
+Proof. intro C;exists c,z;split;[left;reflexivity|auto]. Qed.
+
+Definition owns R (c:creation) (a:owner) :=
+ spine R (before_new c) (tower a) /\ cr R (Machine.body c) (client_body a) /\
+ Forall closedV (tower a) /\ closedV (client a).
+Inductive carries R : ticket -> message -> Prop :=
+| carries_vacant : carries R idle vacant
+| carries_pending t k b : spine R (before_cast t) k -> cr R (success t) b ->
+    Forall closedV k -> closedV (UThunk (ULam b)) -> carries R (waiting t) (pending k b)
+| carries_filled t v : vr R (payload t) v -> closedV v -> carries R (carrying t) (filled v).
+Definition represents R c z := owns R (born c) (maker z) /\ carries R (armed c) (slot z).
+Definition interprets (g:ledger) := forall p c z, In (p,(c,z)) g -> represents (names g) c z.
+Lemma owns_grow R T c a : extension R T -> owns R c a -> owns T c a.
+Proof. intros E (K&B&H&C);split;[eapply expand_spine;eassumption|].
+ split;[eapply (proj2 (grow _ _ E));eassumption|auto]. Qed.
+Lemma carries_grow R T i m : extension R T -> carries R i m -> carries T i m.
+Proof. intros E H;destruct H;constructor;try assumption;
+ first [eapply expand_spine;eassumption|eapply (proj1 (grow _ _ E));eassumption|eapply (proj2 (grow _ _ E));eassumption]. Qed.
+Lemma extends g i c z : interprets g -> represents (names g) c z -> interprets ((i,(c,z))::g).
+Proof.
+ intros K H p b w I. assert (W:represents (names g) b w).
+ { destruct I as [I|I];[inversion I;subst;exact H|apply K with p;exact I]. }
+ destruct W as [B S];split;[eapply owns_grow;[apply extend_names|exact B]|
+ eapply carries_grow;[apply extend_names|exact S]].
+Qed.
+Lemma member_public g p c z : In (p,(c,z)) g -> In (p,c) (forget g).
+Proof. intro I;exact (in_map _ _ _ I). Qed.
+Lemma identify_member g p c b z : Commands.good_keys (forget g) ->
+ In (p,c) (forget g) -> In (p,(b,z)) g -> b=c.
+Proof. intros [D _] Ic I; eapply Commands.map_unique;[exact D|eapply member_public;exact I|exact Ic]. Qed.
+Lemma use_names g p v : interprets g -> names g p v ->
+ exists c a s, In (p,c) (forget g) /\ owns (names g) (born c) a /\
+ carries (names g) (armed c) s /\ v=value p (Token a s).
+Proof. intros G (c&[a s]&I&->&_);destruct (G _ _ _ I) as [B S];exists c,a,s;
+ repeat split;try (eapply member_public;exact I);try exact S;apply B. Qed.
+Lemma resume_owner R c a p v : Encoding.stable R -> owns R c a -> R p v ->
+ cr R (give c p) (plug (tower a) (usubst1 (client_body a) v)).
+Proof. intros K [Sp [B _]] V. apply replug;[exact Sp|apply (one K);[exact B|constructor;exact V]]. Qed.
+Lemma resume_test R t k b x v : Encoding.stable R -> spine R (before_cast t) k -> cr R (success t) b ->
+ vr R x v -> cr R (resume t x) (plug k (usubst1 b v)).
+Proof. intros K Sp B V;apply replug;[exact Sp|apply (one K);assumption]. Qed.
+
+Lemma scoped_atoms f :
+ (forall x d, scopedV d (atomsV f x) <-> scopedV d x) /\
+ (forall m d, scopedC d (atomsC f m) <-> scopedC d m).
+Proof. apply vl_cm_ind;cbn [scopedV scopedC atomsV atomsC];firstorder. Qed.
+Lemma scoped_stack s m : Forall strict s -> scopedC 0 (execute s m) -> scopedC 0 m.
+Proof. intros F;revert m;induction F as [|f s H F IH];cbn;intros m C;[assumption|].
+ specialize (IH _ C);destruct f;cbn in *;tauto. Qed.
+Lemma well_scoped L m : FPL ∣ L ∣ [] ⊢c erase m:TObs -> scopedC 0 m.
+Proof. intro H. apply (proj2 (scoped_atoms logical)).
+ exact ((proj2 (typed_support FPL)) _ _ _ _ H). Qed.
+Lemma scope_birth R c p k b : Forall strict (before_new c) -> Encoding.stable R -> scopedC 0 (create_redex c) ->
+ cr R (create_redex c) p -> p=plug k (fresh b) -> Forall closedV k /\ closedV (UThunk (ULam b)).
+Proof. intros _ K S A ->;destruct (closed_parts _ _ (closed_comp _ K _ _ S A)) as [Sk B];auto using closed_client. Qed.
+Lemma scope_test R t p k v b : Forall strict (before_cast t) -> Encoding.stable R -> scopedC 0 (cast_redex t) ->
+ cr R (cast_redex t) p -> (exists head, p=plug k head) ->
+ vr R (payload t) v -> cr R (success t) b ->
+ Forall closedV k /\ closedV v /\ closedV (UThunk (ULam b)).
+Proof.
+ intros F K S A [q ->] V B;destruct (closed_parts _ _ (closed_comp _ K _ _ S A)) as [Sk _].
+ apply (scoped_stack _ _ F) in S;cbn [scopedC scopedV] in S;split;[exact Sk|].
+ split;[eapply closed_value;[exact K| |exact V];tauto|].
+ apply (closed_value _ K (VThunk (Lam TBool (success t))));[cbn;tauto|constructor;constructor;exact B].
+Qed.

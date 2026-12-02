@@ -1,0 +1,60 @@
+(* A reader realizer has two branches selected by one global Boolean.
+   Selection is homomorphic on the entire original realizer language. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Export Realizers.
+
+Fixpoint chooseV (r : bool) (v : uv) : uv :=
+  match v with
+  | var_uv i => var_uv i | UTru => UTru | UFls => UFls
+  | UPair x y => UPair (chooseV r x) (chooseV r y)
+  | UThunk m => UThunk (chooseC r m)
+  end
+with chooseC (r : bool) (m : uc) : uc :=
+  match m with
+  | UForce v => UForce (chooseV r v)
+  | ULam m => ULam (chooseC r m)
+  | UApp m v => UApp (chooseC r m) (chooseV r v)
+  | URecB v m n => URecB (chooseV r v) (chooseC r m) (chooseC r n)
+  | URecProd v m => URecProd (chooseV r v) (chooseC r m)
+  | UHalt v => UHalt (chooseV r v)
+  | UErr => UErr
+  | UFix m => UFix (chooseC r m) | UFixN n m => UFixN n (chooseC r m)
+  | URead m n => if r then chooseC r m else chooseC r n
+  end.
+
+Scheme vr_ind := Induction for uv Sort Prop with cr_ind := Induction for uc Sort Prop.
+Combined Scheme reader_ind from vr_ind, cr_ind.
+
+Lemma choose_ren r :
+  (forall v ξ, chooseV r (ren_uv ξ v) = ren_uv ξ (chooseV r v)) /\
+  (forall m ξ, chooseC r (ren_uc ξ m) = ren_uc ξ (chooseC r m)).
+Proof. apply reader_ind; intros; cbn; try (f_equal; auto; fail). destruct r; auto. Qed.
+
+Lemma choose_sub r :
+  (forall v σ τ, (forall i, chooseV r (σ i) = τ i) ->
+     chooseV r (subst_uv σ v) = subst_uv τ (chooseV r v)) /\
+  (forall m σ τ, (forall i, chooseV r (σ i) = τ i) ->
+     chooseC r (subst_uc σ m) = subst_uc τ (chooseC r m)).
+Proof.
+  assert (Up : forall σ τ, (forall i, chooseV r (σ i) = τ i) ->
+     forall i, chooseV r (up_uv_uv σ i) = up_uv_uv τ i).
+  { intros σ τ H [|i]; [reflexivity|]. unfold up_uv_uv, funcomp; cbn.
+    rewrite (proj1 (choose_ren _)), H. reflexivity. }
+  apply reader_ind; intros; cbn; try (f_equal; eauto; fail). destruct r; eauto.
+Qed.
+
+Lemma choose_sub1 r m v :
+  chooseC r (usubst1 m v) = usubst1 (chooseC r m) (chooseV r v).
+Proof. apply (proj2 (choose_sub _)); intros []; reflexivity. Qed.
+Lemma choose_sub2 r m v w :
+  chooseC r (usubst2 m v w) = usubst2 (chooseC r m) (chooseV r v) (chooseV r w).
+Proof. apply (proj2 (choose_sub _)); intros [|[|i]]; reflexivity. Qed.
+Lemma choose_step r m n : m ⤳ n -> chooseC r m ⤳ chooseC r n.
+Proof. induction 1; cbn; rewrite ?choose_sub1, ?choose_sub2; constructor; auto. Qed.
+Lemma choose_steps r m n : m ⤳* n -> chooseC r m ⤳* chooseC r n.
+Proof. induction 1; [constructor|eapply USt_step; [apply choose_step; eassumption|assumption]]. Qed.
+Lemma choose_term r t : uterm t -> uterm (chooseC r t).
+Proof. intros H; destruct H; constructor. Qed.
+Lemma choose_eval r m t : m ⇓ t -> chooseC r m ⇓ chooseC r t.
+Proof. intros [H T]. split; [apply choose_steps|apply choose_term]; assumption. Qed.

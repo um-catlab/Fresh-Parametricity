@@ -1,0 +1,197 @@
+(* A model of the actual PL rules in which the two Church-dictionary
+   roundtrips differ. The extra operator is first-class undelimited control:
+   its realizers transfer a thunk to a captured argument stack. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Soundness Derived PLRules.
+From Revive.FreshParam.Codex.Operational Require Import ChurchDictionary.
+Import ListNotations.
+
+Definition escapeTy (c : cty) := TU (TAllC (TArr (TU (ren_cty id shift c)) (var_cty 0))).
+Definition consumerTy (c : cty) := TU (TArr (escapeTy c) c).
+Definition controlTy := TU (TAllC (TArr (consumerTy (var_cty 0)) (var_cty 0))).
+
+(* The first dictionary calls the original client a second time. Its encoder
+   receives x:X, then jumps out of its own Church answer instantiation, to
+   a second dictionary whose decoder returns that x. *)
+Definition secondDict := VPair (VThunk (Lam (var_vty 0) (ret TBool VTru)))
+  (VThunk (Lam TBool (ret (var_vty 0) (var_vl 2)))).
+Definition firstUp := VThunk (Lam (var_vty 0) (TLamC (Lam (TU (TArr TBool (var_cty 0)))
+  (App (TAppC (Force (var_vl 2)) (var_cty 0))
+    (VThunk (App (Force (var_vl 3)) secondDict)))))).
+Definition firstDown := VThunk (Lam TBool (Fix (FTy (var_vty 0)) (Force (var_vl 0)))).
+Definition provide := VThunk (TLamV (TLamC (Lam (TU (TArr (dict (var_vty 0) TBool) (var_cty 0)))
+  (App (TAppC (Force (var_vl 1)) (var_cty 0))
+    (VThunk (Lam (escapeTy (var_cty 0))
+      (App (Force (var_vl 1)) (VPair firstUp firstDown)))))))).
+Lemma provide_typed : [controlTy] ⊢PLv provide : TU (provider TBool).
+Proof. tc. Qed.
+
+Definition resume k := ULam (UAbort (plug (map (ren_uv shift) k) (UForce (var_uv 0)))).
+Lemma resume_obs h k m : obsEq (plug h (UApp (resume k) (UThunk m))) (plug k m).
+Proof.
+  intros o _. unfold resume.
+  rewrite (pure_prefix _ _ (plug_step h _ _ (US_Beta _ _))), escape_beta.
+  rewrite (jump_prefix _ _ (transfer_at h _ _ (discard_stack _ _))).
+  apply pure_prefix, plug_step, US_Force.
+Qed.
+
+Lemma resumed_in_domain (P : CPER) k m : P (UApp (resume k) (UThunk m)) (UApp (resume k) (UThunk m)).
+Proof.
+  apply cper_closed. intros h h' _.
+  exact (obsEq_trans _ _ _ (resume_obs h k m) (obsEq_sym _ _ (resume_obs h' k m))).
+Qed.
+
+Lemma resumed_related (P Q : CPER) R k k' m m' :
+  closedR P Q R -> obsEq (plug k m) (plug k' m') ->
+  R (UApp (resume k) (UThunk m)) (UApp (resume k') (UThunk m')).
+Proof.
+  intros H E. apply H; [apply resumed_in_domain|apply resumed_in_domain|]. intros h h' _.
+  exact (obsEq_trans _ _ _ (resume_obs h k m)
+    (obsEq_trans _ _ _ E (obsEq_sym _ _ (resume_obs h' k' m')))).
+Qed.
+
+Lemma escape_related (ρ : Model.renv) (P Q : CPER) R k k' :
+  perp R k k' -> Model.tRV (semV (escapeTy (var_cty 0))) (rconsC P Q R ρ) (escape k) (escape k').
+Proof.
+  intros H. exists (resume k),(resume k'). split; [reflexivity|]. split; [reflexivity|].
+  intros V W S HS HC v w _ _ (m & n & -> & -> & E).
+  eapply resumed_related; [exact HC|apply H, E].
+Qed.
+
+Lemma escape_in_domain η (P : CPER) k : perp P k k ->
+  vdom (Model.tPV (semV (escapeTy (var_cty 0))) (pconsC P η)) (escape k).
+Proof.
+  intros H. exists (resume k),(resume k). split; [reflexivity|]. split; [reflexivity|].
+  intros V W S HS HC v w _ _ (m & n & -> & -> & E).
+  eapply resumed_related; [exact HC|apply H, E].
+Qed.
+
+Definition capture := ULam (UCatch (UApp (UForce (var_uv 1)) (var_uv 0))).
+Definition control := UThunk capture.
+
+Lemma capture_obs k f : obsEq (plug k (UApp capture (UThunk f))) (plug k (UApp f (escape k))).
+Proof.
+  intros o _. unfold capture. rewrite (pure_prefix _ _ (plug_step k _ _ (US_Beta _ _))).
+  cbn [usubst1 subst_uc up_uv_uv subst_uv].
+  rewrite (jump_prefix _ _ (transfer_at k _ _ (take_stack _ _))).
+  unfold usubst1. cbn. rewrite renSubst_uc. rewrite (idSubst_uc _ (fun n => eq_refl)).
+  apply pure_prefix. apply plug_step, US_App, US_Force.
+Qed.
+
+Lemma capture_in_domain η (P : CPER) f :
+  vdom (Model.tPV (semV (consumerTy (var_cty 0))) (pconsC P η)) (UThunk f) ->
+  P (UApp capture (UThunk f)) (UApp capture (UThunk f)).
+Proof.
+  intros (fl & fr & E & F & H). injection E as <-. injection F as <-.
+  apply cper_closed. intros k k' K.
+  pose proof (perp_diag_l P (cper_sym P) (cper_trans P) _ _ K) as KL.
+  assert (KR : perp P k' k').
+  { apply (perp_diag_l P (cper_sym P) (cper_trans P) k' k).
+    intros m n M. apply obsEq_sym, K, cper_sym, M. }
+  eapply obsEq_trans; [apply capture_obs|].
+  eapply obsEq_trans; [|apply obsEq_sym, capture_obs].
+  apply K, H; try (apply escape_in_domain; assumption).
+  exists (resume k),(resume k'). split; [reflexivity|]. split; [reflexivity|].
+  intros V W S HS HC v w _ _ (m & n & -> & -> & E).
+  eapply resumed_related; [exact HC|apply K, E].
+Qed.
+
+Lemma control_typed η : vdom (Model.tPV (semV controlTy) η) control.
+Proof.
+  exists capture,capture. split; [reflexivity|]. split; [reflexivity|].
+  intros P Q R HR HC fl fr L D (f & g & -> & -> & rel).
+  apply HC; [exact (capture_in_domain η _ _ L)|exact (capture_in_domain η _ _ D)|].
+  intros k k' (KP & KQ & KR).
+  eapply obsEq_trans; [apply capture_obs|]. eapply obsEq_trans; [|apply obsEq_sym, capture_obs].
+  apply KR, rel.
+  - apply escape_in_domain, KP.
+  - apply escape_in_domain, KQ.
+  - apply escape_related, KR.
+Qed.
+
+Definition carrier := PEnv (fun _ => boolPER) (fun _ => obsC).
+Definition blank : nat -> uv := fun _ => UTru.
+Definition with_control := scons control blank.
+Definition supplier := subst_uv with_control (erv provide).
+
+Lemma supplier_semantic η : vdom (Model.tPV (semV (TU (provider TBool))) η) supplier.
+Proof.
+  refine (fund_val _ _ _ η with_control with_control provide_typed _).
+  refine (GrelP_cons η [] blank blank controlTy control control _ (control_typed η)).
+  intros i A E. destruct i; discriminate.
+Qed.
+
+Definition test b := UApp (subst_uc blank (erc (roundtrip b))) supplier.
+
+(* A stack evaluator provides small reflected certificates for these two
+   closed runs. Every successful step is a pure step or a control transfer. *)
+Fixpoint next (k : list uv) (m : uc) : option uc :=
+  match m with
+  | UApp f v => next (v::k) f
+  | UForce (UThunk n) => Some (plug k n)
+  | ULam n => match k with [] => None | v :: h => Some (plug h (usubst1 n v)) end
+  | URecB UTru n _ => Some (plug k n)
+  | URecB UFls _ n => Some (plug k n)
+  | URecProd (UPair u v) n => Some (plug k (usubst2 n u v))
+  | UFix n => Some (plug k (usubst1 n (UThunk (UFix n))))
+  | UFixN (S t) n => Some (plug k (usubst1 n (UThunk (UFixN t n))))
+  | UFixN 0 n => Some (plug k (UFixN 0 n))
+  | UErr => match k with [] => None | v :: h => Some (plug h UErr) end
+  | UCatch n => Some (plug k (usubst1 n (escape k)))
+  | UAbort n => Some n
+  | _ => None end.
+
+Lemma next_sound m k n : next k m = Some n -> (plug k m ⤳ n \/ transfer [] (plug k m) n).
+Proof.
+  revert k n. induction m; intros k y E; cbn in E;
+    repeat match type of E with
+      | context [match ?x with _ => _ end] => destruct x eqn:?
+      end; try discriminate; try solve [injection E as <-; left; cbn [plug]; apply plug_step; constructor].
+  - exact (IHm (u::k) _ E).
+  - injection E as <-. right. apply transfer_at, take_stack.
+  - injection E as <-. right. apply transfer_at, discard_stack.
+Qed.
+
+Fixpoint execute fuel m :=
+  match fuel with
+  | 0 => m
+  | S n => match next [] m with Some m' => execute n m' | None => m end end.
+Lemma execute_sound fuel m o : execute fuel m = o -> uterm o -> outcome m o.
+Proof.
+  revert m. induction fuel; intros m E H; cbn in E.
+  - subst o. exists 0. constructor; assumption.
+  - destruct (next [] m) as [m'|] eqn:F.
+    + destruct (next_sound _ _ _ F) as [P|J]; [apply (pure_prefix _ _ P)|apply (jump_prefix _ _ J)]; auto.
+    + subst o. exists 0. constructor; assumption.
+Qed.
+
+Lemma true_observation : outcome (test VTru) (UHalt UTru).
+Proof. eapply (execute_sound 100); [vm_compute; reflexivity|constructor]. Qed.
+Lemma false_observation : outcome (test VFls) (UHalt UFls).
+Proof. eapply (execute_sound 100); [vm_compute; reflexivity|constructor]. Qed.
+
+Lemma empty_stack : perp (Lift obs_rel) [] [].
+Proof.
+  intros c d [[Dc Dd] | [[[Ec _] [Ed _]] | (t & u & [Ec _] & [Ed _] & _ & _ & (b & -> & -> & _))]] o _.
+  - split; intro H; exfalso; [exact (no_divergent_outcome c o Dc H)|exact (no_divergent_outcome d o Dd H)].
+  - exact (iff_trans (pure_prefixes _ _ Ec o) (iff_sym (pure_prefixes _ _ Ed o))).
+  - exact (iff_trans (pure_prefixes _ _ Ec o) (iff_sym (pure_prefixes _ _ Ed o))).
+Qed.
+
+Theorem dictionary_equation_not_derivable :
+  ~ ([] ⨾ [] ⨾ [] ⊩ PEqC interface (roundtrip VTru) (roundtrip VFls)).
+Proof.
+  intro D. set (empty := fun _ : nat => existT lsem KProp False : {τ : lsk & lsem τ}).
+  pose proof (D_CongTAppV [] [] [] _ _ _ TBool D eq_refl) as Dinst.
+  change ([] ⨾ [] ⨾ [] ⊩ PEqC (TArr (TU (provider TBool)) TObs)
+    (TAppV (roundtrip VTru) TBool) (TAppV (roundtrip VFls) TBool)) in Dinst.
+  pose proof (soundness _ _ _ _ Dinst carrier blank empty
+    ltac:(intros i; cbn; tauto) ltac:(intros [|i] a H; discriminate)
+    ltac:(intros [|i] τ H; discriminate) ltac:(intros φ [])) as H.
+  apply holds_PEqC in H.
+  pose proof (supplier_semantic carrier) as S.
+  specialize (H supplier supplier S S S [] [] empty_stack (UHalt UTru) (or_introl eq_refl)).
+  discriminate (outcome_unique _ _ (proj1 H true_observation) _ false_observation).
+Qed.
+Print Assumptions dictionary_equation_not_derivable.

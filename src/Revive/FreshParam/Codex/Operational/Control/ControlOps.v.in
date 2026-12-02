@@ -1,0 +1,92 @@
+(* Undelimited control in the semantic realizer language. A captured
+   continuation accepts a thunk, discards the caller's entire stack and
+   forces that thunk under the captured stack. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Export Realizers.
+Import ListNotations.
+
+Fixpoint plug (k : list uv) (m : uc) : uc :=
+  match k with [] => m | v :: k => plug k (UApp m v) end.
+
+Definition escape (k : list uv) :=
+  UThunk (ULam (UAbort (plug (map (ren_uv shift) k) (UForce (var_uv 0))))).
+
+Inductive transfer : list uv -> uc -> uc -> Prop :=
+| take_stack k m : transfer k (UCatch m) (plug k (usubst1 m (escape k)))
+| discard_stack k m : transfer k (UAbort m) m
+| under_app k m v n : transfer (v::k) m n -> transfer k (UApp m v) n.
+
+Lemma transfer_deterministic k m n : transfer k m n -> forall n', transfer k m n' -> n=n'.
+Proof. induction 1; intros n' E; inversion E; subst; auto. Qed.
+
+Lemma transfer_excludes_pure k m n : transfer k m n -> forall n', ~ m ⤳ n'.
+Proof.
+  induction 1; intros n' E; inversion E; subst; eauto.
+  all: try solve [match goal with H : transfer _ (ULam _) _ |- _ => inversion H end | match goal with H : transfer _ UErr _ |- _ => inversion H end].
+  exact (IHtransfer _ H3).
+Qed.
+
+Lemma terminal_no_transfer k m : uterm m -> forall n, ~ transfer k m n.
+Proof. intros H n E; inversion H; subst; inversion E. Qed.
+
+Lemma transfer_plug k h m n : transfer (k++h) m n -> transfer h (plug k m) n.
+Proof. revert m; induction k; intros m E; cbn in *; auto using under_app. Qed.
+
+Lemma transfer_at k m n : transfer k m n -> transfer [] (plug k m) n.
+Proof. rewrite <- (app_nil_r k) at 1. apply transfer_plug. Qed.
+
+Inductive execution : nat -> uc -> uc -> Prop :=
+| done m : uterm m -> execution 0 m m
+| pure n m m' o : m ⤳ m' -> execution n m' o -> execution (S n) m o
+| jump n m m' o : transfer [] m m' -> execution n m' o -> execution (S n) m o.
+Definition outcome m o := exists n, execution n m o.
+
+Lemma pure_prefix m n : m ⤳ n -> forall o, outcome m o <-> outcome n o.
+Proof.
+  intros E o. split.
+  - intros [s H]; inversion H; subst.
+    + exfalso; eapply uterm_no_step; eassumption.
+    + match goal with A : m ⤳ ?m' |- _ => replace n with m' by (eapply ustep_det; eassumption) end; eexists; eassumption.
+    + exfalso; eapply transfer_excludes_pure; eassumption.
+  - intros [s H]; exists (S s); eapply pure; eassumption.
+Qed.
+Lemma pure_prefixes m n : m ⤳* n -> forall o, outcome m o <-> outcome n o.
+Proof. induction 1; intro o; [reflexivity|rewrite (pure_prefix _ _ H); auto]. Qed.
+
+Lemma jump_prefix m n : transfer [] m n -> forall o, outcome m o <-> outcome n o.
+Proof.
+  intros E o. split.
+  - intros [s H]; inversion H; subst.
+    + exfalso; eapply terminal_no_transfer; eassumption.
+    + exfalso; eapply transfer_excludes_pure; eassumption.
+    + match goal with A : transfer [] m ?m' |- _ => replace n with m' by (eapply transfer_deterministic; eassumption) end; eexists; eassumption.
+  - intros [s H]; exists (S s); eapply jump; eassumption.
+Qed.
+
+Lemma no_divergent_outcome m o : udiv m -> ~ outcome m o.
+Proof.
+  intros D [s E]. induction E.
+  - destruct (D _ (USt_refl _)) as [? step]. eapply uterm_no_step; eassumption.
+  - apply IHE. apply (udiv_step _ _ H), D.
+  - destruct (D _ (USt_refl _)) as [? step]. eapply transfer_excludes_pure; eassumption.
+Qed.
+
+Lemma outcome_unique m o : outcome m o -> forall o', outcome m o' -> o=o'.
+Proof.
+  intros [s E]. induction E; intros o' F.
+  - destruct F as [r F]; inversion F; subst; [reflexivity|exfalso; eapply uterm_no_step|exfalso; eapply terminal_no_transfer]; eassumption.
+  - apply IHE, (pure_prefix _ _ H), F.
+  - apply IHE, (jump_prefix _ _ H), F.
+Qed.
+
+Lemma subst_plug σ k m : subst_uc σ (plug k m) = plug (map (subst_uv σ) k) (subst_uc σ m).
+Proof. revert m. induction k; intros m; cbn; auto. Qed.
+
+Lemma escape_beta k m : usubst1 (UAbort (plug (map (ren_uv shift) k) (UForce (var_uv 0)))) (UThunk m) =
+  UAbort (plug k (UForce (UThunk m))).
+Proof.
+  unfold usubst1. cbn. rewrite subst_plug, map_map. f_equal. f_equal.
+  rewrite <- (map_id k) at 2. apply map_ext. intro v.
+  asimpl. reflexivity.
+Qed.

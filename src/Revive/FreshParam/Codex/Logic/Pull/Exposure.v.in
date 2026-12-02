@@ -1,0 +1,109 @@
+(* Recover a finite silent prefix from an observed scripted computation.
+   Physical copies of keys need not be valid native heap indices. Native
+   progress is applied only after taking their logical names. The constructor
+   tests for readiness are invariant under every renumbering of names. *)
+From Stdlib Require Import List PeanoNat Arith.Wf_nat Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLRules Derived Soundness Encoding Focus LiteralTransfer ControlTyped.
+From Revive.FreshParam.Codex.Nominal Require Import Replay.
+From Revive.FreshParam.Codex.Logic.Worlds Require Import CastDepth.
+From Revive.FreshParam.Codex.Logic.Pull Require Import Traces.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Import TwinCommands.
+Import ListNotations.
+
+Inductive silent_path : cm -> cm -> Prop :=
+| no_steps m : silent_path m m
+| prepend m n q : ordinary m n -> silent_path n q -> silent_path m q.
+
+Lemma prefix_silent m n d h L word st rest :
+ silent_path m n -> plays (State d h L n) word st rest -> plays (State d h L m) word st rest.
+Proof.
+ induction 1;intro P;[exact P|eapply (play _ _ _ None);[apply d_internal,H|apply IHsilent_path,P]].
+Qed.
+
+Definition boundary h L m o :=
+ m=observation o \/
+ (exists c,created c=h /\ old_heap c=L /\ m=create_redex c /\ Forall strict (before_new c)) \/
+ (exists t,inspected t=h /\ test_heap t=L /\ m=cast_redex t /\ Forall strict (before_cast t)).
+Definition exposed h L m R s o := exists n q, silent_path m n /\ cr R n q /\
+ observes s q (observation_code o) /\ boundary h L n o.
+
+Lemma reached_by_step h L m K n : OpSem.step L m K n ->
+ (exists n',ordinary m n') \/
+ (exists c,created c=h /\ old_heap c=L /\ m=create_redex c /\ Forall strict (before_new c)) \/
+ (exists t,inspected t=h /\ test_heap t=L /\ m=cast_redex t /\ Forall strict (before_cast t)).
+Proof.
+ intro E;pose proof (action_of_step _ _ _ _ E h) as A.
+ inversion A;subst;[left;eauto|right;left;eauto 7|right;right;eauto 7|right;right;eauto 7].
+Qed.
+
+Lemma ordinary_quiet m n : ordinary m n -> view m=quiet.
+Proof.
+ intros [H Cost];remember ([]:list vty) as L in H at 1;remember ([]:list vty) as K in H at 1.
+ induction H;cbn in *;try discriminate;try reflexivity;auto. subst;discriminate.
+Qed.
+
+Lemma physical_observation f m o : atomsC f m=observation o -> m=observation o.
+Proof.
+ destruct m,o;cbn;intros H;try discriminate;try reflexivity;destruct v;cbn in H;congruence.
+Qed.
+Lemma ready_or_terminal h L m :
+ FPL ∣ L ∣ [] ⊢c erase m:TObs ->
+ (exists o,m=observation o) \/ (exists n,ordinary m n) \/
+ (exists c,created c=h /\ old_heap c=L /\ m=create_redex c /\ Forall strict (before_new c)) \/
+ (exists t,inspected t=h /\ test_heap t=L /\ m=cast_redex t /\ Forall strict (before_cast t)).
+Proof.
+ intro T;destruct (progress _ _ _ _ T) as [V|(K & n & E)].
+ - left;destruct (terminal_obs _ _ _ T V) as [[v B]|B].
+   + rewrite B in T. assert (v=VTru \/ v=VFls) by (inversion T;subst;eapply canon_bool;eassumption).
+     destruct H as [-> | ->];[exists yes|exists no];eapply physical_observation;exact B.
+   + exists error;eapply physical_observation;exact B.
+ - right;pose proof (step_ready _ _ _ _ E) as D;unfold erase in D;rewrite renaming_ready in D.
+   destruct (ready_step L m D) as (J & q & F);eapply reached_by_step,F.
+Qed.
+
+Lemma end_shape R o p : cr R (observation o) p -> p=observation_code o.
+Proof.
+ destruct o;cbn;intro E;inversion E;subst;
+ repeat match goal with H:vr _ VTru _ |- _ => inversion H;subst;clear H | H:vr _ VFls _ |- _ => inversion H;subst;clear H end;reflexivity.
+Qed.
+Lemma end_reached s o : observes s (observation_code o) (observation_code o).
+Proof. exists 0;apply ControlOps.done;destruct o;constructor. Qed.
+Lemma decrement t s p q o : execution t s p o -> p ⤳ q ->
+ exists u,t=S u /\ execution u s q o.
+Proof.
+ intros H S1;inversion H;subst.
+ - exfalso;eapply uterm_no_step;eassumption.
+ - assert (q=n) by (eapply ustep_det;eassumption);subst;eauto.
+ - exfalso;eapply transfer_excludes_pure;eassumption.
+ - exfalso;eapply choose_excludes_pure;eassumption.
+Qed.
+
+Lemma expose_fuel t h L R s o : Encoding.stable R -> forall m p,
+ FPL ∣ L ∣ [] ⊢c erase m:TObs -> cr R m p -> execution t s p (observation_code o) ->
+ exposed h L m R s o.
+Proof.
+ intros St;induction t as [t IH] using lt_wf_ind;intros m.
+ remember (ntappC m) as size eqn:Z;revert m Z.
+ induction size as [size IHsize] using lt_wf_ind;intros m Z p T C E.
+ destruct (ready_or_terminal h _ _ T) as [(r & ->)|[(n & Step)|Barrier]].
+ - pose proof (end_shape _ _ _ C) as ->.
+   assert (F:observation_code r=observation_code o) by
+     (eapply (outcome_unique s);[apply end_reached|exists t;exact E]).
+   assert (r=o) by (destruct r,o;cbn in F;congruence);subst r.
+   exists (observation o),(observation_code o);split;[constructor|split;[exact C|split;[apply end_reached|left;reflexivity]]].
+ - pose proof (preservation _ _ _ _ _ (ordinary_under logical _ _ Step L) _ _ T) as Ty.
+   destruct (Focus.silent _ _ _ _ (proj1 Step) (ordinary_quiet _ _ Step) _ St _ C)
+     as (q & [Pure|[-> Lt]] & V).
+   + destruct (decrement _ _ _ _ _ E Pure) as (u & -> & F).
+     destruct (IH u ltac:(lia) _ _ Ty V F) as (r & a & P & G).
+     exists r,a;split;[eapply prepend;eassumption|exact G].
+   + destruct (IHsize (ntappC n) ltac:(lia) _ eq_refl _ Ty V E) as (r & a & P & G).
+     exists r,a;split;[eapply prepend;eassumption|exact G].
+ - exists m,p;split;[constructor|split;[exact C|split;[exists t;exact E|right;exact Barrier]]].
+Qed.
+Theorem expose h L m R p s o :
+ FPL ∣ L ∣ [] ⊢c erase m:TObs -> Encoding.stable R -> cr R m p -> observes s p (observation_code o) ->
+ exposed h L m R s o.
+Proof. intros T St C [t E];eapply expose_fuel;eassumption. Qed.
+Print Assumptions expose.

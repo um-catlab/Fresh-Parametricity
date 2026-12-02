@@ -1,0 +1,81 @@
+(* Equations for actual dispatcher methods. The outer argument stack may
+   contain arbitrary continuations; each probe remembers the particular
+   stack on which its requester was invoked. *)
+From Stdlib Require Import List PeanoNat Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Reading Protocol Dispatcher Scripted ControlTyped Soundness PLRules Derived.
+Import ListNotations.
+Definition call := Reading.invoke.
+Definition frame (p:nat) k client := scons (label p) (scons (escape k) (scons client effects)).
+Definition loop σ := UThunk (cmd_at σ Dispatcher.invoke).
+Definition activation σ p h := scons h (scons (label p) (scons (loop σ) σ)).
+Definition sender σ p h := val_at (activation σ p h) transmit.
+Definition receiver σ p h := val_at (activation σ p h) receive.
+Definition pair σ p h := UPair (sender σ p h) (receiver σ p h).
+Definition enter σ p h := UApp (UApp (cmd_at σ Dispatcher.invoke) (label p)) h.
+Lemma entering σ p h k s o : check s k (enter σ p h) o <->
+ check s k (call (σ 2) (pair σ p h)) o.
+Proof.
+ change (check s (label p::h::k) (cmd_at σ Dispatcher.invoke) o <-> check s k (call (σ 2) (pair σ p h)) o).
+ unfold Dispatcher.invoke at 1;rewrite next_fix.
+ change (check s (h::k) (UApp (cmd_at (scons (loop σ) σ) (Lam guard (Lam hook (App (force_at 5) (VPair transmit receive))))) (label p)) o <-> check s k (call (σ 2) (pair σ p h)) o).
+ rewrite app_lam.
+ change (check s k (UApp (cmd_at (scons (label p) (scons (loop σ) σ)) (Lam hook (App (force_at 5) (VPair transmit receive)))) h) o <-> check s k (call (σ 2) (pair σ p h)) o).
+ rewrite app_lam;reflexivity.
+Qed.
+Lemma observe_control k b s o : term_obs o ->
+ check s k (call control (UThunk b)) o <-> check s k (UApp b (escape k)) o.
+Proof. intro O. etransitivity;[apply checked_pure,US_App,US_Force|]. apply (capture_obs k b (s,o)),O. Qed.
+Lemma observe_escape k k' b s o : term_obs o ->
+ check s k (call (escape k') (UThunk b)) o <-> check s k' b o.
+Proof. intro O. etransitivity;[apply checked_pure,US_App,US_Force|]. apply (resume_obs k k' b (s,o)),O. Qed.
+Lemma dormant_const σ : val_at σ Dispatcher.dormant=erv Dispatcher.dormant.
+Proof. reflexivity. Qed.
+Definition initial_hook := erv Dispatcher.dormant.
+Definition install k client p := call client (pair (frame p k client) p initial_hook).
+Definition first := App (App Dispatcher.invoke (var_vl 0)) Dispatcher.dormant.
+Definition boot := Protocol.prefix 3 create_bits answer (bind guard answer (scan 3) first).
+Definition capture_start := App (TAppC (force_at 1) answer) (VThunk (Lam (escapeTy answer) boot)).
+Lemma create_method p client k tail o : term_obs o ->
+ check (create_bits++wire p++tail) k (call chosen_dispatcher client) o <->
+ check tail k (install k client p) o.
+Proof.
+ intro O. unfold chosen_dispatcher,dispatcher.
+ change (check (create_bits++wire p++tail) k (call (val_at effects (VThunk (Lam (TU (TArr (dictionary (var_vty 0) guard) answer)) capture_start))) client) o <-> check tail k (install k client p) o).
+ unfold call;rewrite force_lam.
+ change (check (create_bits++wire p++tail) k (call control (UThunk (cmd_at (scons client effects) (Lam (escapeTy answer) boot)))) o <-> check tail k (install k client p) o).
+ rewrite observe_control by exact O. rewrite app_lam.
+ unfold boot;rewrite checked_prefix by reflexivity.
+ change (check (wire p++tail) k (ubind (val_at (scons (escape k) (scons client effects)) (VThunk (Lam guard first))) (cmd_at (scons (escape k) (scons client effects)) (scan 3))) o <-> check tail k (install k client p) o).
+ rewrite scan_label by reflexivity. rewrite force_lam.
+ apply entering.
+Qed.
+Lemma matching σ i n B m s k o : σ i=label n ->
+ check (wire n++s) k (cmd_at σ (check_label i B m)) o <-> check s k (cmd_at σ m) o.
+Proof. intro E;change (check (wire n++s) k (call (σ i) (UThunk (cmd_at σ m))) o <-> check s k (cmd_at σ m) o).
+ rewrite E;apply label_accept. Qed.
+Lemma mismatch σ i n j B m s k o : σ i=label n -> n<>j ->
+ ~check (wire j++s) k (cmd_at σ (check_label i B m)) o.
+Proof. intros E N;change (~check (wire j++s) k (call (σ i) (UThunk (cmd_at σ m))) o);rewrite E;apply label_refuse,N. Qed.
+Definition send_body := Protocol.prefix 9 send_bits answer (check_label 3 answer
+    (pick 9 answer (App (force_at 0) (var_vl 3)) (TAppC (App (force_at 2) (var_vl 1)) answer))).
+Definition send_env σ p h x kont := scons kont (scons x (activation σ p h)).
+Lemma before_send σ p h x kont k s o :
+ check s k (UApp (call (sender σ p h) x) kont) o <-> check s k (cmd_at (send_env σ p h x kont) send_body) o.
+Proof.
+ unfold sender.
+ change (check s (kont::k) (Reading.invoke (val_at (activation σ p h) (VThunk (Lam (var_vty 0)
+    (TLamC (Lam (TU (TArr guard answer)) send_body))))) x) o <-> check s k (cmd_at (send_env σ p h x kont) send_body) o).
+ rewrite force_lam. change (check s k (UApp (cmd_at (scons x (activation σ p h)) (Lam (TU (TArr guard answer)) send_body)) kont) o <-> check s k (cmd_at (send_env σ p h x kont) send_body) o).
+ apply app_lam.
+Qed.
+Lemma send_method σ p h x kont b k s o : σ 4=choice ->
+ check (send_bits++wire p++b::s) k (UApp (call (sender σ p h) x) kont) o <->
+ check s k (if b then call h x else call kont (label p)) o.
+Proof.
+ intro E;rewrite before_send;unfold send_body;rewrite checked_prefix by exact E.
+ rewrite (matching _ _ p) by reflexivity. rewrite test_choice by exact E. destruct b;reflexivity.
+Qed.
+Lemma send_denies σ p j h x kont k s o : σ 4=choice -> p<>j ->
+ ~check (send_bits++wire j++s) k (UApp (call (sender σ p h) x) kont) o.
+Proof. intros E N;rewrite before_send;unfold send_body;rewrite checked_prefix by exact E;eapply mismatch;[reflexivity|exact N]. Qed.

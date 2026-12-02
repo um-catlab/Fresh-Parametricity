@@ -1,0 +1,24 @@
+(* PL-provable equality at every source interface implies contextual
+   equivalence of the paper's wrapped translations in FPL. The same
+   certified finite scripts recognize every typed native ground observation
+   and are admissible tests of source equality. *)
+From Revive.FreshParam.Codex Require Roadmap.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Link.
+From Revive.FreshParam.Codex.ScriptReplay Require TwinRealization TwinAdequacy.
+
+Theorem ground_characterization : Link.ground_characterization Link.accepted_bits.
+Proof.
+ apply Link.commands_characterize.
+ - unfold Link.realization,Link.observes_commands;intros;eapply TwinRealization.realize;eassumption.
+ - unfold Link.reflection,Link.observes_commands;intros;eapply TwinAdequacy.reflect;eassumption.
+Qed.
+
+Theorem literal : Roadmap.literal_conservativity.
+Proof. exact (Link.literal_from_characterization _ ground_characterization). Qed.
+
+Theorem wrapped : Roadmap.wrapped_transfer.
+Proof. exact (Link.wrapped_from_characterization _ ground_characterization). Qed.
+
+Print Assumptions ground_characterization.
+Print Assumptions literal.
+Print Assumptions wrapped.
