@@ -2,6 +2,7 @@
 *.fls
 *.log
 *.dvi
+*.pdf
 *.bbl
 *.blg
 *.out
@@ -9,3 +10,4 @@
 *.fdb_latexmk
 _build/*
 MAlonzo
+/AGENTS.md

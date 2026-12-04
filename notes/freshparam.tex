@@ -1,0 +1,943 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,stmaryrd}
+\usepackage{mathpartir}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{amsthm}
+\usepackage[colorlinks,urlcolor=blue,linkcolor=black]{hyperref}
+\newtheorem{theorem}{Theorem}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+% Languages
+\newcommand{\baseLang}{\mathcal{L}}
+\newcommand{\osumLang}{\baseLang_{\OSum}}
+
+% Material specific to the open-sum extension
+\newcommand{\ext}[1]{\colorbox{gray!25}{$\displaystyle #1$}}
+
+% types
+\newcommand{\Bool}{\mathbb{B}}
+\newcommand{\Obs}{\mathsf{Obs}}
+\newcommand{\Case}{\mathsf{Case}\,}
+\newcommand{\OSum}{\mathsf{OSum}}
+\newcommand{\cX}{\underline{X}}
+\newcommand{\cB}{\underline{B}}
+\newcommand{\cC}{\underline{C}}
+
+% terms
+\newcommand{\kw}[1]{\mathsf{#1}}
+\newcommand{\thunk}{\kw{thunk}\,}
+\newcommand{\force}{\kw{force}\,}
+\newcommand{\inj}{\kw{inj}}
+\newcommand{\halt}{\kw{halt}\,}
+\newcommand{\err}{\mho}
+\newcommand{\fix}{\kw{fix}\,}
+\newcommand{\new}{\kw{new}}
+\newcommand{\recB}{\kw{rec}_{\Bool}\,}
+\newcommand{\recP}{\kw{rec}_{\times}\,}
+\newcommand{\recO}{\kw{rec}_{\OSum}\,}
+\newcommand{\ret}{\kw{ret}\,}
+\newcommand{\ttrue}{\kw{true}}
+\newcommand{\tfalse}{\kw{false}}
+
+\newcommand{\pack}[2]{\kw{pack}\,\langle #1, #2 \rangle}
+\newcommand{\unpack}[4]{\kw{unpack}\,#1\ \kw{as}\ \langle #2, #3 \rangle\ \kw{in}\ #4}
+
+% example
+\newcommand{\Dict}{\mathsf{Dict}}
+\newcommand{\Univ}{\mathsf{Univ}}
+\newcommand{\rt}{\mathsf{roundtrip}}
+\newcommand{\W}{\mathcal{W}}
+\newcommand{\tr}[1]{\llbracket #1 \rrbracket}
+\newcommand{\ctxeq}[1]{\cong_{#1}}
+
+% judgments
+\newcommand{\vty}[4]{#1 \mid #2 \vdash #3 : #4}
+\newcommand{\J}[4]{#1;\,#2 \vdash #3 : #4}
+
+
+% ParamLogic notation
+\newcommand{\coq}[1]{\texttt{\small #1}}
+\newcommand{\cY}{\underline{Y}}
+\newcommand{\U}{\mathsf{U}}
+\newcommand{\tru}{\kw{true}}
+\newcommand{\fls}{\kw{false}}
+\newcommand{\Lam}{\Lambda}
+\newcommand{\cty}{\ \kw{comp}}
+\newcommand{\vd}{\vdash_{\kw v}}
+\newcommand{\cd}{\vdash_{\kw c}}
+\newcommand{\Prop}{\mathsf{Prop}}
+\newcommand{\Rel}{\mathsf{Rel}}
+\newcommand{\CRel}{\mathsf{CRel}}
+\newcommand{\Adm}{\mathsf{Adm}}
+\newcommand{\ltype}{\ \kw{ltype}}
+\newcommand{\ld}{\vdash_{\kw{log}}}
+\newcommand{\pd}{\Vdash}
+\newcommand{\relV}[2]{\mathsf{relV}(#1)\,#2}
+\newcommand{\relC}[2]{\mathsf{relC}(#1)\,#2}
+\newcommand{\eqR}{\mathsf{eq}}
+\newcommand{\TT}{{\top\top}}
+\newcommand{\objthunk}{\kw{thunk}}
+\newcommand{\objforce}{\kw{force}}
+\newcommand{\objfix}{\kw{fix}}
+\newcommand{\objrecB}[3]{\kw{rec}_{\Bool}\,#1\,\{#2;\,#3\}}
+\newcommand{\objrecP}[4]{\kw{rec}_{\times}\,#1\,\{(#2,#3).\,#4\}}
+\newcommand{\valtype}{\ \kw{val}}
+
+\title{Fresh Parametricity}
+\date{}
+
+\begin{document}
+\maketitle
+
+Rocq: \href{https://externalhom.com/202d261f1d760d6d/}{literate proof map}.
+
+Let $\baseLang$ be polymorphic CBPV and $\osumLang$ its extension with open sums and fresh case names. Material specific to $\osumLang$ is shaded: \ext{\text{like this}}.
+
+\section{Syntax}\label{sec:syntax}
+
+\[
+\begin{array}{lrcl}
+\text{Value types} & A & ::= & X \mid \Bool \mid A \times A \mid U\cB \mid \exists X.\,A
+  \mid \ext{\Case A} \mid \ext{\OSum} \\[2pt]
+\text{Computation types} & \cB & ::= & \cX \mid \Obs \mid A \to \cB
+  \mid \forall X.\,\cB \mid \forall \cX.\,\cB \\[6pt]
+\text{Values} & V, W & ::= & x \mid \ttrue \mid \tfalse \mid (V, W) \mid \thunk M \mid \pack{A}{V}
+  \mid \ext{\inj_V W} \\[2pt]
+\text{Computations} & M, N & ::= & \force V \mid \lambda x{:}A.\,M \mid M\,V
+  \mid \Lambda X.\,M \mid M[A] \mid \Lambda \cX.\,M \mid M[\cB] \\
+ & & \mid & \recB V\,\{M \mid N\} \mid \recP V\,\{x, y.\,M\} \mid \unpack{V}{X}{x}{M} \\
+ & & \mid & \halt V \mid \err \mid \fix x{:}U\cB.\,M \\
+ & & \mid & \ext{\new_A\, x.\,M} \mid \ext{\recO V, W\,\{x.\,M \mid N\}} \\[6pt]
+\text{Type contexts} & \Theta & ::= & \cdot \mid \Theta, X \mid \Theta, \cX \\
+\text{Term contexts} & \Gamma & ::= & \cdot \mid \Gamma, x : A
+\end{array}
+\]
+
+The terms above are \emph{static terms}. They contain no case names: case names exist only in runtime terms (Section~\ref{sec:opsem}), created by $\new$.
+
+\paragraph{Derived returner type.}
+\[
+FA \;:=\; \forall \cX.\, U(A \to \cX) \to \cX
+\qquad
+\ret V \;:=\; \Lambda \cX.\,\lambda k.\,(\force k)\,V
+\qquad
+x \leftarrow M;\, N \;:=\; M[\cB]\,(\thunk(\lambda x.\,N))
+\]
+
+\section{Typing}\label{sec:typing}
+
+\subsection*{Context and type formation}
+
+Write $\Theta \vdash A \valtype$ for value-type formation and
+$\Theta \vdash \cB \cty$ for computation-type formation.
+Both judgments use the rules of the chosen language $\ell \in \{\baseLang, \osumLang\}$.
+
+\paragraph{Contexts.}
+Write $\Theta\ \kw{ctx}$ for a well-formed type context and
+$\Theta \vdash \Gamma\ \kw{ctx}$ for a well-formed term context over $\Theta$.
+Each context extension introduces a fresh variable.
+\begin{mathpar}
+\inferrule{ }{\cdot\ \kw{ctx}}
+\and
+\inferrule{\Theta\ \kw{ctx}}{\Theta, X\ \kw{ctx}}
+\and
+\inferrule{\Theta\ \kw{ctx}}{\Theta, \cX\ \kw{ctx}}
+\\
+\inferrule{\Theta\ \kw{ctx}}{\Theta \vdash \cdot\ \kw{ctx}}
+\and
+\inferrule{\Theta \vdash \Gamma\ \kw{ctx} \\ \Theta \vdash A \valtype}
+          {\Theta \vdash \Gamma, x:A\ \kw{ctx}}
+\end{mathpar}
+
+\paragraph{Value types.}
+The type formation rules assume $\Theta\ \kw{ctx}$.
+\begin{mathpar}
+\inferrule{X \in \Theta}{\Theta \vdash X \valtype}
+\and
+\inferrule{ }{\Theta \vdash \Bool \valtype}
+\and
+\inferrule{\Theta \vdash A \valtype \\ \Theta \vdash A' \valtype}
+          {\Theta \vdash A \times A' \valtype}
+\\
+\inferrule{\Theta \vdash \cB \cty}{\Theta \vdash U\cB \valtype}
+\and
+\inferrule{\Theta, X \vdash A \valtype}{\Theta \vdash \exists X.\,A \valtype}
+\and
+\ext{\inferrule{\Theta \vdash A \valtype}{\Theta \vdash \Case A \valtype}}
+\and
+\ext{\inferrule{ }{\Theta \vdash \OSum \valtype}}
+\end{mathpar}
+
+\paragraph{Computation types.}
+\begin{mathpar}
+\inferrule{\cX \in \Theta}{\Theta \vdash \cX \cty}
+\and
+\inferrule{ }{\Theta \vdash \Obs \cty}
+\and
+\inferrule{\Theta \vdash A \valtype \\ \Theta \vdash \cB \cty}
+          {\Theta \vdash A \to \cB \cty}
+\\
+\inferrule{\Theta, X \vdash \cB \cty}{\Theta \vdash \forall X.\,\cB \cty}
+\and
+\inferrule{\Theta, \cX \vdash \cB \cty}{\Theta \vdash \forall \cX.\,\cB \cty}
+\end{mathpar}
+
+The term judgments $\J{\Theta}{\Gamma}{V}{A}$ and $\J{\Theta}{\Gamma}{M}{\cB}$
+assume $\Theta \vdash \Gamma\ \kw{ctx}$. Each type annotation, package
+witness, and type argument must be well formed in its sort.
+
+\subsection*{Values}
+
+\begin{mathpar}
+\inferrule{x : A \in \Gamma}{\J{\Theta}{\Gamma}{x}{A}}
+
+\inferrule{ }{\J{\Theta}{\Gamma}{\ttrue}{\Bool}}
+
+\inferrule{ }{\J{\Theta}{\Gamma}{\tfalse}{\Bool}}
+
+\inferrule{\J{\Theta}{\Gamma}{V}{A} \\ \J{\Theta}{\Gamma}{W}{A'}}
+          {\J{\Theta}{\Gamma}{(V, W)}{A \times A'}}
+
+\inferrule{\J{\Theta}{\Gamma}{M}{\cB}}
+          {\J{\Theta}{\Gamma}{\thunk M}{U\cB}}
+
+\inferrule{\J{\Theta}{\Gamma}{V}{A[A'/X]}}
+          {\J{\Theta}{\Gamma}{\pack{A'}{V}}{\exists X.\,A}}
+
+\ext{\inferrule{\J{\Theta}{\Gamma}{V}{\Case A} \\ \J{\Theta}{\Gamma}{W}{A}}
+               {\J{\Theta}{\Gamma}{\inj_V W}{\OSum}}}
+\end{mathpar}
+
+\subsection*{Computations}
+
+\begin{mathpar}
+\inferrule{\J{\Theta}{\Gamma}{V}{U\cB}}
+          {\J{\Theta}{\Gamma}{\force V}{\cB}}
+
+\inferrule{\J{\Theta}{\Gamma, x : A}{M}{\cB}}
+          {\J{\Theta}{\Gamma}{\lambda x{:}A.\,M}{A \to \cB}}
+
+\inferrule{\J{\Theta}{\Gamma}{M}{A \to \cB} \\ \J{\Theta}{\Gamma}{V}{A}}
+          {\J{\Theta}{\Gamma}{M\,V}{\cB}}
+
+\inferrule{\J{\Theta, X}{\Gamma}{M}{\cB}}
+          {\J{\Theta}{\Gamma}{\Lambda X.\,M}{\forall X.\,\cB}}
+
+\inferrule{\J{\Theta}{\Gamma}{M}{\forall X.\,\cB}}
+          {\J{\Theta}{\Gamma}{M[A]}{\cB[A/X]}}
+
+\inferrule{\J{\Theta, \cX}{\Gamma}{M}{\cB}}
+          {\J{\Theta}{\Gamma}{\Lambda \cX.\,M}{\forall \cX.\,\cB}}
+
+\inferrule{\J{\Theta}{\Gamma}{M}{\forall \cX.\,\cB}}
+          {\J{\Theta}{\Gamma}{M[\cC]}{\cB[\cC/\cX]}}
+
+\inferrule{\J{\Theta}{\Gamma}{V}{\Bool} \\
+           \J{\Theta}{\Gamma}{M}{\cB} \\ \J{\Theta}{\Gamma}{N}{\cB}}
+          {\J{\Theta}{\Gamma}{\recB V\,\{M \mid N\}}{\cB}}
+
+\inferrule{\J{\Theta}{\Gamma}{V}{A \times A'} \\
+           \J{\Theta}{\Gamma, x : A, y : A'}{M}{\cB}}
+          {\J{\Theta}{\Gamma}{\recP V\,\{x, y.\,M\}}{\cB}}
+
+\inferrule{\J{\Theta}{\Gamma}{V}{\exists X.\,A} \\
+           \J{\Theta, X}{\Gamma, x : A}{M}{\cB} \\ X \notin \mathrm{ftv}(\cB)}
+          {\J{\Theta}{\Gamma}{\unpack{V}{X}{x}{M}}{\cB}}
+
+\inferrule{\J{\Theta}{\Gamma}{V}{\Bool}}
+          {\J{\Theta}{\Gamma}{\halt V}{\Obs}}
+
+\inferrule{ }{\J{\Theta}{\Gamma}{\err}{\cB}}
+
+\inferrule{\J{\Theta}{\Gamma, x : U\cB}{M}{\cB}}
+          {\J{\Theta}{\Gamma}{\fix x{:}U\cB.\,M}{\cB}}
+
+\ext{\inferrule{\J{\Theta}{\Gamma, x : \Case A}{M}{\cB}}
+               {\J{\Theta}{\Gamma}{\new_A\, x.\,M}{\cB}}}
+
+\ext{\inferrule{\J{\Theta}{\Gamma}{V}{\Case A} \\
+                \J{\Theta}{\Gamma}{W}{\OSum} \\\\
+                \J{\Theta}{\Gamma, x : A}{M}{\cB} \\
+                \J{\Theta}{\Gamma}{N}{\cB}}
+               {\J{\Theta}{\Gamma}{\recO V, W\,\{x.\,M \mid N\}}{\cB}}}
+\end{mathpar}
+
+
+\section{Operational semantics}\label{sec:opsem}
+
+\paragraph{Runtime syntax.}
+\[
+\begin{array}{lrcl}
+\text{Case names} & \sigma & ::= & \ext{\sigma_0 \mid \sigma_1 \mid \cdots} \\
+\text{Runtime values} & V, W & ::= & \cdots \mid \ext{\sigma} \\
+\text{Stores} & \Sigma & ::= & \ext{\cdot \mid \Sigma, \sigma : A} \\
+\text{Frames} & F & ::= & [\cdot]\,V \mid [\cdot][A] \mid [\cdot][\cB]
+\end{array}
+\]
+Runtime terms are typed by $\Theta;\,\ext{\Sigma};\,\Gamma \vdash -$, the rules of Section~\ref{sec:typing} with $\Sigma$ carried along, plus
+\[
+\ext{\inferrule{\sigma : A \in \Sigma}{\Theta;\,\Sigma;\,\Gamma \vdash \sigma : \Case A}}
+\]
+
+\paragraph{Reduction} $\langle \Sigma \mid M \rangle \mapsto \langle \Sigma' \mid M' \rangle$.
+\begin{mathpar}
+\langle \Sigma \mid \force (\thunk M) \rangle \mapsto \langle \Sigma \mid M \rangle
+
+\langle \Sigma \mid (\lambda x{:}A.\,M)\,V \rangle \mapsto \langle \Sigma \mid M[V/x] \rangle
+
+\langle \Sigma \mid (\Lambda X.\,M)[A] \rangle \mapsto \langle \Sigma \mid M[A/X] \rangle
+
+\langle \Sigma \mid (\Lambda \cX.\,M)[\cB] \rangle \mapsto \langle \Sigma \mid M[\cB/\cX] \rangle
+
+\langle \Sigma \mid \recB \ttrue\,\{M \mid N\} \rangle \mapsto \langle \Sigma \mid M \rangle
+
+\langle \Sigma \mid \recB \tfalse\,\{M \mid N\} \rangle \mapsto \langle \Sigma \mid N \rangle
+
+\langle \Sigma \mid \recP (V, W)\,\{x, y.\,M\} \rangle \mapsto \langle \Sigma \mid M[V/x, W/y] \rangle
+
+\langle \Sigma \mid \unpack{\pack{A}{V}}{X}{x}{M} \rangle \mapsto \langle \Sigma \mid M[A/X, V/x] \rangle
+
+\langle \Sigma \mid \fix x{:}U\cB.\,M \rangle \mapsto
+  \langle \Sigma \mid M[\thunk(\fix x{:}U\cB.\,M)/x] \rangle
+
+\inferrule{\langle \Sigma \mid M \rangle \mapsto \langle \Sigma' \mid M' \rangle}
+          {\langle \Sigma \mid F[M] \rangle \mapsto \langle \Sigma' \mid F[M'] \rangle}
+
+\langle \Sigma \mid F[\err] \rangle \mapsto \langle \Sigma \mid \err \rangle
+
+\ext{\inferrule{n = |\Sigma|}
+               {\langle \Sigma \mid \new_A\, x.\,M \rangle \mapsto
+                \langle \Sigma, \sigma_n : A \mid M[\sigma_n/x] \rangle}}
+
+\ext{\langle \Sigma \mid \recO \sigma, \inj_{\sigma} V\,\{x.\,M \mid N\} \rangle
+     \mapsto \langle \Sigma \mid M[V/x] \rangle}
+
+\ext{\inferrule{\sigma \neq \sigma'}
+               {\langle \Sigma \mid \recO \sigma, \inj_{\sigma'} V\,\{x.\,M \mid N\} \rangle
+                \mapsto \langle \Sigma \mid N \rangle}}
+\end{mathpar}
+
+\paragraph{Outcomes.} For a closed program $\cdot;\,\cdot \vdash M : \Obs$, started with the empty store:
+\[
+\begin{array}{lcl}
+M \Downarrow b & \iff & \langle \cdot \mid M \rangle \mapsto^* \langle \Sigma \mid \halt b \rangle \text{ for some } \Sigma \\
+M \Downarrow \err & \iff & \langle \cdot \mid M \rangle \mapsto^* \langle \Sigma \mid \err \rangle \text{ for some } \Sigma \\
+M \Uparrow & \iff & \text{otherwise (the run is infinite)}
+\end{array}
+\]
+In $\baseLang$ the store stays empty.
+
+\paragraph{Contextual equivalence.} For $\ell \in \{\baseLang, \osumLang\}$, a context $C : (\Gamma \vdash \cB) \Rightarrow (\cdot \vdash \Obs)$ in $\ell$ is a static term of $\ell$ with one computation hole. Plugging captures, so the hole sits under $C$'s binders.
+\[
+P \simeq Q \;\iff\; \big(\forall b.\; P \Downarrow b \iff Q \Downarrow b\big) \;\wedge\; \big(P \Downarrow \err \iff Q \Downarrow \err\big)
+\]
+\[
+\Gamma \vdash M \cong_{\ell} N : \cB \;\iff\; \Gamma \vdash_{\ell} M : \cB \;\wedge\; \Gamma \vdash_{\ell} N : \cB \;\wedge\; \forall C : (\Gamma \vdash \cB) \Rightarrow (\cdot \vdash \Obs) \text{ in } \ell.\; C[M] \simeq C[N]
+\]
+By type safety, $P \simeq Q$ also implies $P \Uparrow \iff Q \Uparrow$. Since $C$ is static, it contains no case names $\sigma$, but it may bind variables of type $\Case A$, e.g.\ $C = \new_A\, x.\,[\cdot]$ with $x : \Case A$ in $\Gamma$.
+
+
+\section{Motivating example}\label{sec:example}
+
+A CBPV version of the universal-type counterexample of Devriese et al.~\cite{DPP18,DPP22}.
+
+\[
+\begin{array}{rcl}
+\Dict\,X\,Y & := & U(X \to FY) \times U(Y \to FX) \\[2pt]
+\Univ & := & \exists Y.\, U\big(\forall X.\, F(\Dict\,X\,Y)\big)
+\end{array}
+\]
+\[
+\begin{array}{l}
+\rt : \Bool \to \Univ \to \Obs \\[4pt]
+\rt \;:=\; \lambda b{:}\Bool.\, \lambda u{:}\Univ.\, \unpack{u}{Y}{p}{} \\
+\quad z \leftarrow (\force p)[\Bool]; \\
+\quad \recP z\,\{e, d. \\
+\quad\quad y \leftarrow (\force e)\,\ttrue; \\
+\quad\quad \_ \leftarrow (\force d)\,y; \\
+\quad\quad \halt b\,\}
+\end{array}
+\]
+$e$ embeds $\Bool$ into $Y$ and $d$ projects back; $\rt\ b$ halts with $b$ iff the round trip returns.\footnote{The Rocq development states Theorems~1 and~2 for the curried form $\forall Y.\, U\big(\forall X.\, F(\Dict\,X\,Y)\big) \to \Obs$, which has no $\exists$.}
+
+\begin{theorem}[$\baseLang$ contextual equivalence]\label{thm:base-equivalence}
+\[
+\cdot;\,\cdot \vdash \rt\ \ttrue \;\ctxeq{\baseLang}\; \rt\ \tfalse : \Univ \to \Obs
+\]
+\end{theorem}
+Intuitively, $\baseLang$ has no universal type: a type $\hat{Y}$ with effectful coercions
+$X \to F\hat{Y}$ and $\hat{Y} \to FX$ for every type $X$.
+So the round trip in $\rt\ b$ can only error or diverge, and never reaches $\halt b$.
+
+% TODO: move to the section on the parametricity logic
+% \begin{theorem}[Not derivable]\label{thm:nd}
+% \[
+% \cdot;\,\cdot \;\nvdash_{\baseLang}\; \rt\ \ttrue =_{\Univ \to \Obs} \rt\ \tfalse
+% \]
+% \end{theorem}
+
+\begin{theorem}[$\osumLang$ separates\footnotemark]\label{thm:osum-separation}
+\[
+\cdot;\,\cdot \vdash \rt\ \ttrue \;\not\ctxeq{\osumLang}\; \rt\ \tfalse : \Univ \to \Obs
+\]
+\end{theorem}
+\footnotetext{$\cdot;\,\cdot \vdash \W(\tr{\rt\ \ttrue}) \not\ctxeq{\osumLang} \W(\tr{\rt\ \tfalse}) : \tr{\Univ \to \Obs}$}
+$\OSum$, a dynamic type with upcasts and downcasts, is such a universal type:
+\[
+\begin{array}{l}
+\mathsf{dyn} : \Univ \\[2pt]
+\mathsf{dyn} \;:=\; \pack{\OSum}{\thunk \big(\Lambda X.\; \new_X\, c.\; \ret{} (\mathit{up}, \mathit{down})\big)} \\[2pt]
+\quad \mathit{up} \;:=\; \thunk (\lambda x{:}X.\; \ret{} (\inj_c x)) \\
+\quad \mathit{down} \;:=\; \thunk (\lambda o{:}\OSum.\; \recO c, o\,\{x.\, \ret{} x \mid \err\})
+\end{array}
+\]
+With $C := [\cdot]\ \mathsf{dyn}$, we get $C[\rt\ b] \Downarrow b$.
+
+\begin{definition}[Full abstraction]
+A translation $e : S \to T$ is \emph{fully abstract} if
+\[
+M \ctxeq{S} N \;\iff\; e(M) \ctxeq{T} e(N).
+\]
+The direction $\Rightarrow$ is \emph{preservation}; the direction $\Leftarrow$ is \emph{reflection}.
+\end{definition}
+
+Theorems~\ref{thm:base-equivalence} and~\ref{thm:osum-separation} show that the embedding of $\baseLang$ into $\osumLang$ is not fully abstract: preservation fails.
+
+So not every $\baseLang$ contextual equivalence survives in $\osumLang$. Which ones do, and in particular which parametricity results? Everything derivable in the parametricity logic for $\baseLang$ (Section~\ref{sec:logic}):
+
+\textcolor{red}{Speculative stuff below}
+
+\begin{theorem}[Transfer]\label{thm:transfer}
+If $\Theta;\,\Gamma \vdash_{\baseLang} M = N : \cB$, then $\Theta;\,\Gamma \vdash M \ctxeq{\osumLang} N : \cB$.\footnote{Rocq: \href{https://externalhom.com/202d261f1d760d6d/}{literate proof map}.}
+\end{theorem}
+
+Every parametricity argument carried out inside the logic therefore survives contexts that use $\OSum$ and $\Case$. This includes:
+\begin{itemize}
+\item \emph{Free theorems.} With $\Gamma := g : U(\forall X.\, X \to U(X \to \Obs) \to \Obs),\ a : X,\ k : U(X \to \Obs)$,
+\[
+X;\,\Gamma \vdash_{\baseLang} (\force g)[X]\,a\,k \;=\; (\force g)[\Bool]\,\ttrue\,\big(\thunk(\lambda y{:}\Bool.\,(\force k)\,a)\big) : \Obs
+\]
+so $g$ can only use $a$ by passing it to $k$. By Theorem~\ref{thm:transfer}, this holds for any $g$ a context of $\osumLang$ supplies, including one that uses $\OSum$.
+\item \emph{Representation independence.} Two implementations $\pack{A_1}{V_1}$ and $\pack{A_2}{V_2}$ of $\exists X.\,A$, related by some relation on $A_1 \times A_2$, are equal in the logic, and hence contextually equivalent in $\osumLang$.\footnote{The Rocq logic does not yet have rules for $\exists$.}
+\end{itemize}
+The rest of this note develops these results: the logic (Sections~\ref{sec:logic}--\ref{sec:param}), transfer (Section~\ref{sec:transfer}), type passing (Section~\ref{sec:typepassing}), and the boundary of the logic (Section~\ref{sec:conj}).
+
+
+\iffalse
+\section{The parametricity logic}\label{sec:logic}
+The parametricity logic for $\baseLang$ is a higher-order logic in the style of
+Plotkin--Abadi. It quantifies over values only; a computation enters as a thunk.
+Source: \coq{PL.sig}, \coq{Typing.v}, \coq{Logic.v}.
+
+
+
+
+
+\subsection{Logical types}
+
+\[
+\begin{array}{lrcl}
+\text{Logical types} & \tau, \sigma & ::= & \Prop \mid A \to \tau \mid \tau \to \sigma \\
+\text{Logical contexts} & \Delta & ::= & \cdot \mid \Delta, p{:}\tau \\
+\text{Hypotheses} & \Phi & ::= & \cdot \mid \Phi, \varphi
+\end{array}
+\]
+\[
+\Rel(A, A') := A \to A' \to \Prop
+\qquad
+\CRel(\cB, \cB') := \Rel(\U\cB, \U\cB')
+\]
+
+In order to encode a higher order logic, 
+we need an impredicative universe type $\Prop$.
+The grammar of logical types allows us to express
+predicates and relations. 
+\subsection{Logical terms and propositions}\label{sec:logic-terms}
+
+\[
+\begin{array}{lrcl}
+\text{Logical terms} & e, \varphi, \psi, R & ::= & p \mid \lambda x{:}A.\, e \mid e\, V
+  \mid \lambda p{:}\tau.\, e \mid e\, e' \\
+&&& \mid V =_A W \mid \varphi \Rightarrow \psi
+  \mid \forall x{:}A.\, \varphi \mid \forall p{:}\tau.\, \varphi \\
+&&& \mid \forall X.\, \varphi \mid \forall \cX.\, \varphi
+  \mid \Adm_{\cB,\cB'}(R)
+\end{array}
+\]
+
+With logical terms, we can define relations. For example, 
+\begin{align*}
+  & \mathsf{eq}_A : \Rel(A,A)\\
+  & \mathsf{eq}_A := \lambda x : A, \lambda y : A.\; x =_A y
+\end{align*}
+
+
+
+Propositions are logical terms of type $\Prop$. Computation equality is
+equality of thunks:
+\[
+M =_{\cB} N := \objthunk\, M =_{\U\cB} \objthunk\, N
+\qquad
+R\,(M, N) := R\,(\objthunk\, M)\,(\objthunk\, N)
+\]
+
+\subsection{Formation}\label{sec:logic-formation}
+
+Judgments: $\Theta \vdash \tau \ltype$ and $\Theta;\Gamma;\Delta \ld e : \tau$.
+
+\begin{mathpar}
+\inferrule{ }{\Theta \vdash \Prop \ltype}
+\and
+\inferrule{\Theta \vdash A \valtype \\ \Theta \vdash \tau \ltype}{\Theta \vdash A \to \tau \ltype}
+\and
+\inferrule{\Theta \vdash \tau \ltype \\ \Theta \vdash \sigma \ltype}{\Theta \vdash \tau \to \sigma \ltype}
+\end{mathpar}
+
+\begin{mathpar}
+\inferrule{p{:}\tau \in \Delta}{\Theta;\Gamma;\Delta \ld p : \tau}
+\and
+\inferrule{\Theta;\Gamma, x{:}A;\Delta \ld e : \tau}{\Theta;\Gamma;\Delta \ld \lambda x{:}A.\, e : A \to \tau}
+\and
+\inferrule{\Theta;\Gamma;\Delta \ld e : A \to \tau \\ \Theta;\Gamma \vd V : A}{\Theta;\Gamma;\Delta \ld e\, V : \tau}
+\\
+\inferrule{\Theta;\Gamma;\Delta, p{:}\tau \ld e : \sigma}{\Theta;\Gamma;\Delta \ld \lambda p{:}\tau.\, e : \tau \to \sigma}
+\and
+\inferrule{\Theta;\Gamma;\Delta \ld e : \tau \to \sigma \\ \Theta;\Gamma;\Delta \ld e' : \tau}{\Theta;\Gamma;\Delta \ld e\, e' : \sigma}
+\\
+\inferrule{\Theta;\Gamma \vd V : A \\ \Theta;\Gamma \vd W : A}{\Theta;\Gamma;\Delta \ld V =_A W : \Prop}
+\and
+\inferrule{\Theta;\Gamma;\Delta \ld \varphi : \Prop \\ \Theta;\Gamma;\Delta \ld \psi : \Prop}{\Theta;\Gamma;\Delta \ld \varphi \Rightarrow \psi : \Prop}
+\\
+\inferrule{\Theta;\Gamma, x{:}A;\Delta \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall x{:}A.\, \varphi : \Prop}
+\and
+\inferrule{\Theta;\Gamma;\Delta, p{:}\tau \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall p{:}\tau.\, \varphi : \Prop}
+\\
+\inferrule{\Theta, X;\Gamma;\Delta \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall X.\, \varphi : \Prop}
+\and
+\inferrule{\Theta, \cX;\Gamma;\Delta \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall \cX.\, \varphi : \Prop}
+\and
+\inferrule{\Theta;\Gamma;\Delta \ld R : \CRel(\cB, \cB')}{\Theta;\Gamma;\Delta \ld \Adm_{\cB,\cB'}(R) : \Prop}
+\end{mathpar}
+
+\subsection{Derivations}\label{sec:logic-derivations}
+
+Judgment: $\Theta;\Gamma;\Delta;\Phi \pd \varphi$. Every sequent in a derivation is
+well formed: $\varphi$ and each hypothesis in $\Phi$ have type $\Prop$
+(\coq{deriv}).
+
+\paragraph{Structural rules.}
+\begin{mathpar}
+\inferrule{\varphi \in \Phi}{\Theta;\Gamma;\Delta;\Phi \pd \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \varphi \\ \varphi \equiv \psi}{\Theta;\Gamma;\Delta;\Phi \pd \psi}
+\end{mathpar}
+Here $\equiv$ is the typed equivalence generated by $(\lambda x{:}A.\, e)\, V \equiv e[V/x]$
+under any context (\coq{lconv\_typed}). There is no $\beta$ for $\lambda p{:}\tau.\, e$.
+
+\paragraph{Implication.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma;\Delta;\Phi, \varphi \pd \psi}{\Theta;\Gamma;\Delta;\Phi \pd \varphi \Rightarrow \psi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \varphi \Rightarrow \psi \\ \Theta;\Gamma;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \psi}
+\end{mathpar}
+
+\paragraph{Quantification over values.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma, x{:}A;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall x{:}A.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall x{:}A.\, \varphi \\ \Theta;\Gamma \vd V : A}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[V/x]}
+\end{mathpar}
+
+\paragraph{Quantification over logical terms.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma;\Delta, p{:}\tau;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall p{:}\tau.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall p{:}\tau.\, \varphi \\ \Theta;\Gamma;\Delta \ld e : \tau}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[e/p]}
+\end{mathpar}
+
+\paragraph{Quantification over types.}
+\begin{mathpar}
+\inferrule{\Theta, X;\Gamma;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall X.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall X.\, \varphi \\ \Theta \vdash A \valtype}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[A/X]}
+\\
+\inferrule{\Theta, \cX;\Gamma;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall \cX.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall \cX.\, \varphi \\ \Theta \vdash \cB \cty}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[\cB/\cX]}
+\end{mathpar}
+
+\paragraph{Equality.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma \vd V : A}{\Theta;\Gamma;\Delta;\Phi \pd V =_A V}
+\and
+\inferrule{\Theta;\Gamma, x{:}A;\Delta \ld \varphi : \Prop \\
+           \Theta;\Gamma;\Delta;\Phi \pd V =_A W \\
+           \Theta;\Gamma;\Delta;\Phi \pd \varphi[V/x]}
+          {\Theta;\Gamma;\Delta;\Phi \pd \varphi[W/x]}
+\end{mathpar}
+
+\begin{remark}
+In the intro rules for $\forall x$, $\forall p$, $\forall X$, $\forall \cX$, the
+hypotheses $\Phi$ (and, for type binders, $\Gamma$ and $\Delta$) are weakened under
+the new binder.
+\end{remark}
+
+% ==========================================================================
+\section{Derived connectives}\label{sec:derived}
+
+\subsection{Definitions}
+
+Impredicative encodings; $p$ is fresh (\coq{Logic.v}).
+\[
+\begin{array}{rcl@{\qquad}rcl}
+\bot &:=& \forall p{:}\Prop.\, p &
+\top &:=& \bot \Rightarrow \bot \\
+\neg\varphi &:=& \varphi \Rightarrow \bot &
+\varphi \Leftrightarrow \psi &:=& (\varphi \Rightarrow \psi) \wedge (\psi \Rightarrow \varphi) \\
+\varphi \wedge \psi &:=& \forall p{:}\Prop.\, (\varphi \Rightarrow \psi \Rightarrow p) \Rightarrow p &
+\varphi \vee \psi &:=& \forall p{:}\Prop.\, (\varphi \Rightarrow p) \Rightarrow (\psi \Rightarrow p) \Rightarrow p \\
+\exists x{:}A.\, \varphi &:=& \forall p{:}\Prop.\, (\forall x{:}A.\, \varphi \Rightarrow p) \Rightarrow p &
+\exists q{:}\tau.\, \varphi &:=& \forall p{:}\Prop.\, (\forall q{:}\tau.\, \varphi \Rightarrow p) \Rightarrow p \\
+\exists X.\, \varphi &:=& \forall p{:}\Prop.\, (\forall X.\, \varphi \Rightarrow p) \Rightarrow p &
+\exists \cX.\, \varphi &:=& \forall p{:}\Prop.\, (\forall \cX.\, \varphi \Rightarrow p) \Rightarrow p
+\end{array}
+\]
+
+\subsection{Derived rules}
+
+The following rules are derivable from the primitive rules of \S\ref{sec:logic-derivations}. We write
+$\Phi \pd \varphi$ for $\Theta;\Gamma;\Delta;\Phi \pd \varphi$; all propositions are
+well formed in the ambient context.
+
+\paragraph{Truth, falsity, negation.}
+\begin{mathpar}
+\inferrule{ }{\Phi \pd \top}
+\and
+\inferrule{\Phi \pd \bot}{\Phi \pd \varphi}
+\and
+\inferrule{\Phi, \varphi \pd \bot}{\Phi \pd \neg\varphi}
+\and
+\inferrule{\Phi \pd \neg\varphi \\ \Phi \pd \varphi}{\Phi \pd \bot}
+\end{mathpar}
+
+\paragraph{Conjunction, disjunction, equivalence.}
+\begin{mathpar}
+\inferrule{\Phi \pd \varphi \\ \Phi \pd \psi}{\Phi \pd \varphi \wedge \psi}
+\and
+\inferrule{\Phi \pd \varphi \wedge \psi}{\Phi \pd \varphi}
+\and
+\inferrule{\Phi \pd \varphi \wedge \psi}{\Phi \pd \psi}
+\\
+\inferrule{\Phi \pd \varphi}{\Phi \pd \varphi \vee \psi}
+\and
+\inferrule{\Phi \pd \psi}{\Phi \pd \varphi \vee \psi}
+\and
+\inferrule{\Phi \pd \varphi \vee \psi \\ \Phi, \varphi \pd \chi \\ \Phi, \psi \pd \chi}{\Phi \pd \chi}
+\\
+\inferrule{\Phi, \varphi \pd \psi \\ \Phi, \psi \pd \varphi}{\Phi \pd \varphi \Leftrightarrow \psi}
+\and
+\inferrule{\Phi \pd \varphi \Leftrightarrow \psi \\ \Phi \pd \varphi}{\Phi \pd \psi}
+\and
+\inferrule{\Phi \pd \varphi \Leftrightarrow \psi \\ \Phi \pd \psi}{\Phi \pd \varphi}
+\end{mathpar}
+
+\paragraph{Existentials.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma \vd V : A \\ \Phi \pd \varphi[V/x]}{\Phi \pd \exists x{:}A.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists x{:}A.\, \varphi \\ \Theta;\Gamma, x{:}A;\Delta;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\\
+\inferrule{\Theta;\Gamma;\Delta \ld e : \tau \\ \Phi \pd \varphi[e/q]}{\Phi \pd \exists q{:}\tau.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists q{:}\tau.\, \varphi \\ \Theta;\Gamma;\Delta, q{:}\tau;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\\
+\inferrule{\Theta \vdash A \valtype \\ \Phi \pd \varphi[A/X]}{\Phi \pd \exists X.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists X.\, \varphi \\ \Theta, X;\Gamma;\Delta;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\\
+\inferrule{\Theta \vdash \cB \cty \\ \Phi \pd \varphi[\cB/\cX]}{\Phi \pd \exists \cX.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists \cX.\, \varphi \\ \Theta, \cX;\Gamma;\Delta;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\end{mathpar}
+In each elimination rule the bound variable does not occur in $\chi$, and $\Phi$
+(and, for type variables, $\Gamma$, $\Delta$) is weakened under it.
+
+% ==========================================================================
+\section{Object-language rules}\label{sec:objrules}
+
+Primitive rules of the logic for $\baseLang$ that mention object-language terms (\coq{Logic.v}). As in
+\S\ref{sec:derived}, $\Phi \pd \varphi$ abbreviates $\Theta;\Gamma;\Delta;\Phi \pd \varphi$.
+
+\subsection{Values}
+
+\begin{mathpar}
+\inferrule*[right=IndB]{\Phi \pd \varphi[\tru/x] \\ \Phi \pd \varphi[\fls/x]}
+          {\Phi \pd \forall x{:}\Bool.\, \varphi}
+\and
+\inferrule*[right=TrueNeFalse]{ }{\Phi \pd \neg(\tru =_{\Bool} \fls)}
+\\
+\inferrule*[right=SurjPair]{\Theta;\Gamma \vd V : A_1 \times A_2}
+          {\Phi \pd \exists x_1{:}A_1.\, \exists x_2{:}A_2.\, V =_{A_1 \times A_2} (x_1, x_2)}
+\end{mathpar}
+
+\subsection{Equational theory: $\beta$, $\eta$, error}
+
+\paragraph{$\beta$.}
+\begin{mathpar}
+\inferrule*[right=BetaU]{\Theta;\Gamma \cd M : \cB}
+          {\Phi \pd \objforce\,(\objthunk\, M) =_{\cB} M}
+\and
+\inferrule*[right=BetaLam]{\Theta;\Gamma, x{:}A \cd M : \cB \\ \Theta;\Gamma \vd V : A}
+          {\Phi \pd (\lambda x{:}A.\, M)\, V =_{\cB} M[V/x]}
+\\
+\inferrule*[right=BetaTV]{\Theta, X;\Gamma \cd M : \cB \\ \Theta \vdash A \valtype}
+          {\Phi \pd (\Lam X.\, M)[A] =_{\cB[A/X]} M[A/X]}
+\and
+\inferrule*[right=BetaTC]{\Theta, \cX;\Gamma \cd M : \cB \\ \Theta \vdash \cB' \cty}
+          {\Phi \pd (\Lam \cX.\, M)[\cB'] =_{\cB[\cB'/\cX]} M[\cB'/\cX]}
+\\
+\inferrule*[right=BetaTrue]{\Theta;\Gamma \cd M : \cB \\ \Theta;\Gamma \cd N : \cB}
+          {\Phi \pd \objrecB{\tru}{M}{N} =_{\cB} M}
+\and
+\inferrule*[right=BetaFalse]{\Theta;\Gamma \cd M : \cB \\ \Theta;\Gamma \cd N : \cB}
+          {\Phi \pd \objrecB{\fls}{M}{N} =_{\cB} N}
+\\
+\inferrule*[right=BetaProd]{\Theta;\Gamma \vd V : A_1 \\ \Theta;\Gamma \vd W : A_2 \\
+                            \Theta;\Gamma, x{:}A_1, y{:}A_2 \cd M : \cB}
+          {\Phi \pd \objrecP{(V,W)}{x}{y}{M} =_{\cB} M[V/x, W/y]}
+\\
+\inferrule*[right=Fix]{\Theta;\Gamma, x{:}\U\cB \cd M : \cB}
+          {\Phi \pd \objfix\, x{:}\U\cB.\, M =_{\cB} M[\objthunk\,(\objfix\, x{:}\U\cB.\, M)/x]}
+\end{mathpar}
+
+\paragraph{$\eta$.}
+\begin{mathpar}
+\inferrule*[right=EtaU]{\Theta;\Gamma \vd V : \U\cB}
+          {\Phi \pd \objthunk\,(\objforce\, V) =_{\U\cB} V}
+\and
+\inferrule*[right=EtaArr]{\Theta;\Gamma \cd M : A \to \cB}
+          {\Phi \pd M =_{A \to \cB} \lambda x{:}A.\, M\, x}
+\and
+\inferrule*[right=EtaTV]{\Theta;\Gamma \cd M : \forall X.\, \cB}
+          {\Phi \pd M =_{\forall X.\, \cB} \Lam X.\, M[X]}
+\and
+\inferrule*[right=EtaTC]{\Theta;\Gamma \cd M : \forall \cX.\, \cB}
+          {\Phi \pd M =_{\forall \cX.\, \cB} \Lam \cX.\, M[\cX]}
+\end{mathpar}
+with $x$, $X$, $\cX$ fresh.
+
+\paragraph{Error.}
+\begin{mathpar}
+\inferrule*[right=ErrApp]{\Theta;\Gamma \vd V : A}{\Phi \pd \err\, V =_{\cB} \err}
+\and
+\inferrule*[right=ErrAppV]{\Theta \vdash A \valtype}{\Phi \pd \err[A] =_{\cB[A/X]} \err}
+\and
+\inferrule*[right=ErrAppC]{\Theta \vdash \cB' \cty}{\Phi \pd \err[\cB'] =_{\cB[\cB'/\cX]} \err}
+\end{mathpar}
+
+\subsection{Congruence}
+
+Leibniz substitution (\S\ref{sec:logic-derivations}) replaces values only, so equal computations are
+propagated through computation positions by separate rules.
+
+\paragraph{Evaluation positions.}
+\begin{mathpar}
+\inferrule*[right=CongApp]{\Phi \pd M =_{A \to \cB} N \\ \Theta;\Gamma \vd V : A}
+          {\Phi \pd M\, V =_{\cB} N\, V}
+\and
+\inferrule*[right=CongRecB]{\Theta;\Gamma \vd V : \Bool \\ \Phi \pd M =_{\cB} M' \\ \Phi \pd N =_{\cB} N'}
+          {\Phi \pd \objrecB{V}{M}{N} =_{\cB} \objrecB{V}{M'}{N'}}
+\\
+\inferrule*[right=CongTAppV]{\Phi \pd M =_{\forall X.\, \cB} N \\ \Theta \vdash A \valtype}
+          {\Phi \pd M[A] =_{\cB[A/X]} N[A]}
+\and
+\inferrule*[right=CongTAppC]{\Phi \pd M =_{\forall \cX.\, \cB} N \\ \Theta \vdash \cB' \cty}
+          {\Phi \pd M[\cB'] =_{\cB[\cB'/\cX]} N[\cB']}
+\end{mathpar}
+
+\paragraph{Under binders ($\xi$).}
+\begin{mathpar}
+\inferrule*[right=XiLam]{\Theta;\Gamma, x{:}A;\Delta \ld M =_{\cB} N : \Prop \\
+                         \Theta;\Gamma, x{:}A;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \lambda x{:}A.\, M =_{A \to \cB} \lambda x{:}A.\, N}
+\\
+\inferrule*[right=XiTLamV]{\Theta, X;\Gamma;\Delta \ld M =_{\cB} N : \Prop \\
+                           \Theta, X;\Gamma;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \Lam X.\, M =_{\forall X.\, \cB} \Lam X.\, N}
+\and
+\inferrule*[right=XiTLamC]{\Theta, \cX;\Gamma;\Delta \ld M =_{\cB} N : \Prop \\
+                           \Theta, \cX;\Gamma;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \Lam \cX.\, M =_{\forall \cX.\, \cB} \Lam \cX.\, N}
+\\
+\inferrule*[right=XiProd]{\Theta;\Gamma \vd V : A_1 \times A_2 \\
+                          \Theta;\Gamma, x{:}A_1, y{:}A_2;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \objrecP{V}{x}{y}{M} =_{\cB} \objrecP{V}{x}{y}{N}}
+\and
+\inferrule*[right=XiFix]{\Theta;\Gamma, x{:}\U\cB;\Delta \ld M =_{\cB} N : \Prop \\
+                         \Theta;\Gamma, x{:}\U\cB;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \objfix\, x{:}\U\cB.\, M =_{\cB} \objfix\, x{:}\U\cB.\, N}
+\end{mathpar}
+In each $\xi$ rule, $\Phi$ (and, under a type binder, $\Gamma$ and $\Delta$) is
+weakened under the new binder. The formation premises of \textsc{XiLam},
+\textsc{XiTLamV}, \textsc{XiTLamC} and \textsc{XiFix} are redundant: every sequent in a
+derivation is well formed (\S\ref{sec:logic-derivations}), so the derivation premise already gives them.
+\textsc{XiProd} has none.
+
+% ==========================================================================
+\section{Parametricity}\label{sec:param}
+
+\subsection{Computation relations}
+
+For $R : \CRel(\cB, \cB')$, recall $R\,(M, N) := R\,(\objthunk\, M)\,(\objthunk\, N)$
+(\S\ref{sec:logic-terms}). $\Adm_{\cB,\cB'}(R)$ is primitive (\S\ref{sec:logic-formation}); its rules are in \S\ref{sec:adm}.
+
+\begin{definition}[\coq{Pointed}, \coq{CompRel}]
+\begin{align*}
+\mathsf{Pointed}(R) &:= R\,(\err, \err) \\
+\mathsf{CompRel}_{\cB,\cB'}(R) &:= \mathsf{Pointed}(R) \wedge \Adm_{\cB,\cB'}(R)
+\end{align*}
+\end{definition}
+
+\subsection{Relational interpretation}
+
+\begin{definition}[Relation environments, \coq{renv}]
+A relation environment $\rho$ assigns
+\[
+X \mapsto (A_X, A'_X, R_X),\ R_X : \Rel(A_X, A'_X)
+\qquad
+\cX \mapsto (\cB_{\cX}, \cB'_{\cX}, R_{\cX}),\ R_{\cX} : \CRel(\cB_{\cX}, \cB'_{\cX}).
+\]
+$\rho_L$ and $\rho_R$ are the type substitutions $X \mapsto A_X$, $\cX \mapsto \cB_{\cX}$ and
+$X \mapsto A'_X$, $\cX \mapsto \cB'_{\cX}$ (\coq{tLV}, \coq{tRV}, \coq{tLC}, \coq{tRC}).
+$\rho[X \mapsto (A, A', R)]$ and $\rho[\cX \mapsto (\cB, \cB', R)]$ update one entry.
+\end{definition}
+
+\begin{definition}[Equality relation and identity environment, \coq{eqR}, \coq{eqEnv}]
+\[
+\eqR_A := \lambda x{:}A.\, \lambda y{:}A.\, x =_A y
+\qquad
+\mathsf{id} := \{\, X \mapsto (X, X, \eqR_X),\ \ \cX \mapsto (\cX, \cX, \eqR_{\U\cX}) \,\}
+\]
+\end{definition}
+
+\begin{definition}[\coq{relV}, \coq{relC}]
+By mutual recursion on types:
+\[
+\relV{A}{\rho} : \Rel(\rho_L A, \rho_R A)
+\qquad
+\relC{\cB}{\rho} : \CRel(\rho_L \cB, \rho_R \cB)
+\]
+\begin{align*}
+\relV{X}{\rho} &:= R_X \\
+\relV{\Bool}{\rho} &:= \eqR_{\Bool} \\
+\relV{A_1 \times A_2}{\rho} &:= \lambda p\, q.\ \exists x_1\, x_2\, y_1\, y_2.\
+  p = (x_1, x_2) \wedge q = (y_1, y_2) \\
+  &\qquad\qquad \wedge \relV{A_1}{\rho}\, x_1\, y_1 \wedge \relV{A_2}{\rho}\, x_2\, y_2 \\
+\relV{\U\cB}{\rho} &:= \relC{\cB}{\rho} \\[1ex]
+\relC{\cX}{\rho} &:= R_{\cX} \\
+\relC{\Obs}{\rho} &:= \eqR_{\U\Obs} \\
+\relC{A \to \cB}{\rho} &:= \lambda f\, g.\ \forall v\, w.\
+  \relV{A}{\rho}\, v\, w \Rightarrow \relC{\cB}{\rho}\, ((\objforce\, f)\, v,\ (\objforce\, g)\, w) \\
+\relC{\forall X.\, \cB}{\rho} &:= \lambda f\, g.\ \forall Y\, Z.\ \forall R{:}\Rel(Y, Z).\
+  \relC{\cB}{\rho[X \mapsto (Y, Z, R)]}\, ((\objforce\, f)[Y],\ (\objforce\, g)[Z]) \\
+\relC{\forall \cX.\, \cB}{\rho} &:= \lambda f\, g.\ \forall \cY\, \underline{Z}.\ \forall R{:}\CRel(\cY, \underline{Z}).\
+  \mathsf{CompRel}_{\cY,\underline{Z}}(R) \Rightarrow \\
+  &\qquad\qquad \relC{\cB}{\rho[\cX \mapsto (\cY, \underline{Z}, R)]}\, ((\objforce\, f)[\cY],\ (\objforce\, g)[\underline{Z}])
+\end{align*}
+Left-hand bound variables range over $\rho_L$ of the corresponding type and
+right-hand ones over $\rho_R$: $x_i : \rho_L A_i$, $y_i : \rho_R A_i$,
+$v : \rho_L A$, $w : \rho_R A$, and $f : \U(\rho_L \cB_0)$, $g : \U(\rho_R \cB_0)$ for the
+type $\cB_0$ being interpreted. $Y, Z, \cY, \underline{Z}$ are fresh.
+\end{definition}
+
+\subsection{Identity extension}
+
+\begin{mathpar}
+\inferrule*[right=IdExtV]{\Theta;\Gamma \vd V : A \\ \Theta;\Gamma \vd W : A}
+          {\Phi \pd \relV{A}{\mathsf{id}}\, V\, W \Leftrightarrow V =_A W}
+\and
+\inferrule*[right=IdExtC]{\Theta;\Gamma \cd M : \cB \\ \Theta;\Gamma \cd N : \cB}
+          {\Phi \pd \relC{\cB}{\mathsf{id}}\, (M, N) \Leftrightarrow M =_{\cB} N}
+\end{mathpar}
+
+\subsection{Admissibility}\label{sec:adm}
+
+\begin{definition}[\coq{FixClosed}]
+\begin{align*}
+\mathsf{FixClosed}_{\cB,\cB'}(R) &:= \forall f{:}\U(\U\cB \to \cB).\ \forall g{:}\U(\U\cB' \to \cB'). \\
+&\qquad (\forall x{:}\U\cB.\ \forall y{:}\U\cB'.\ R\,x\,y \Rightarrow R\,((\objforce\, f)\, x,\ (\objforce\, g)\, y)) \\
+&\qquad \Rightarrow R\,(\objfix\, x{:}\U\cB.\, (\objforce\, f)\, x,\ \objfix\, y{:}\U\cB'.\, (\objforce\, g)\, y)
+\end{align*}
+\end{definition}
+
+\begin{mathpar}
+\inferrule*[right=AdmEq]{ }{\Phi \pd \Adm_{\cB,\cB}(\eqR_{\U\cB})}
+\and
+\inferrule*[right=FixInd]{\Phi \pd \Adm_{\cB,\cB'}(R)}{\Phi \pd \mathsf{FixClosed}_{\cB,\cB'}(R)}
+\\
+\inferrule*[right=CompRel]{\Theta;\Gamma;\Delta \ld R_X : \Rel(A_X, A'_X) \ \ (\text{all } X) \\
+                           \Theta;\Gamma;\Delta \ld R_{\cX} : \CRel(\cB_{\cX}, \cB'_{\cX}) \ \ (\text{all } \cX) \\\\
+                           \Phi \pd \mathsf{CompRel}_{\cB_{\cX},\cB'_{\cX}}(R_{\cX}) \ \ (\text{all } \cX)}
+          {\Phi \pd \mathsf{CompRel}_{\rho_L\cB,\,\rho_R\cB}(\relC{\cB}{\rho})}
+\end{mathpar}
+In \textsc{CompRel}, $\rho$ assigns $(A_X, A'_X, R_X)$ and $(\cB_{\cX}, \cB'_{\cX}, R_{\cX})$;
+the premises range over all type variables, so the rule is infinitary.
+
+\paragraph{Model.} The logic is sound and adequate for $\baseLang$: derivable equations are contextual equivalences of $\baseLang$. The proof uses a $\TT$-closed term model (ParamLogic, Section~7).
+
+
+\section{Transfer}\label{sec:transfer}
+\begin{itemize}
+\item Question: full abstraction fails, so which equivalences survive in $\osumLang$?
+\item Answer: everything the logic derives. If $\Gamma \vdash_{\baseLang} M = N$ then $\Gamma \vdash M \ctxeq{\osumLang} N$.
+\item Included: free theorems and representation independence provable in the logic.
+\item Excluded: the dictionary equation (Section~\ref{sec:example}). True in $\baseLang$, not derivable, refuted by $\mathsf{dyn}$.
+\item Limits: only unconditional equations so far; formulas with hypotheses are open.
+\end{itemize}
+
+\section{Type passing}\label{sec:typepassing}
+\begin{itemize}
+\item Motivation: in G, PolyG and gradual languages, $\forall$ passes runtime type information.
+\item Translation $\tr{\forall X.\,\cB} = \forall X.\, \Case X \to \tr{\cB}$; wrapper $\W$ allocates a fresh case at each $\forall X$.
+\item $\W(\tr{M}) \ctxeq{\osumLang} \W(\tr{N}) \iff M \ctxeq{\osumLang} N$: fresh cases make type passing indistinguishable from type erasure.
+\item Corollary: Sections~\ref{sec:example} and~\ref{sec:transfer} carry over to the type-passing setting.
+\item Relation to Neis--Dreyer--Rossberg's wrapping and Devriese et al.'s refutation of its full abstraction.
+\end{itemize}
+
+\section{Conjunctivity}\label{sec:conj}
+\begin{itemize}
+\item Conjunctivity of $F$: $F R_1 \wedge F R_2 \Rightarrow F(R_1 \wedge R_2)$; one type variable, two interpretations, one computation.
+\item Claim: logic $+$ conjunctivity derives the dictionary equation.
+\item Claim (independence): the logic neither proves conjunctivity (Section~\ref{sec:example}) nor refutes it (the model of $\baseLang$ validates it).
+\item Reading: the logic is type-world parametricity; logic $+$ conjunctivity is Reynolds-style.
+\item Conjecture: relative to halting facts, the logic derives exactly $\ctxeq{\osumLang}$ on $\baseLang$ terms.
+\item Toward completeness: fragments first (ADT clients), then back-translation or universality of $\OSum$.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{DPP18}
+Dominique Devriese, Marco Patrignani, and Frank Piessens.
+\newblock Parametricity versus the Universal Type.
+\newblock \emph{Proc.\ ACM Program.\ Lang.} 2(POPL), Article 38, 2018.
+\newblock \url{https://doi.org/10.1145/3158126}
+
+\bibitem{DPP22}
+Dominique Devriese, Marco Patrignani, and Frank Piessens.
+\newblock Two Parametricities versus Three Universal Types.
+\newblock \emph{ACM Trans.\ Program.\ Lang.\ Syst.}, 2022.
+\newblock \url{https://doi.org/10.1145/3539657}
+\end{thebibliography}
+\fi
+
+\end{document}
