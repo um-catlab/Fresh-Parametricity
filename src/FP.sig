@@ -1,7 +1,7 @@
 -- L is polymorphic CBPV with error and recursion. L_OSum extends L with Case, OSum, and new.
 -- Both languages share this syntax. Typing.v selects the language. The logic for L (PLLogic.v) is at the end.
 -- Variable sorts: vty (value type variables X), cty (computation type variables X̲), vl (term variables x).
--- Case names are runtime constants (VName n), not variables.
+-- Case names are runtime constants (VCase n), not variables.
 
 nat : Type
 
@@ -30,7 +30,7 @@ VFls   : vl
 VPair  : vl -> vl -> vl
 VThunk : cm -> vl
 VInj   : vl -> vl -> vl
-VName  : nat -> vl
+VCase  : nat -> vl
 -- pack⟨A', V⟩ at ∃X. A: the ∃ body A, the witness A', the contents V
 VPack  : (bind vty in vty) -> vty -> vl -> vl
 

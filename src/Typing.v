@@ -35,7 +35,7 @@ Inductive vtyped (ℓ : lang) : list vty -> list vty -> vl -> vty -> Prop :=
     ℓ ∣ Σ ∣ Γ ⊢v VInj s V : TOSum
 | T_Name Σ Γ n A :
     ℓ = L_OSum -> nth_error Σ n = Some A ->
-    ℓ ∣ Σ ∣ Γ ⊢v VName n : TCase A
+    ℓ ∣ Σ ∣ Γ ⊢v VCase n : TCase A
 | T_Pack Σ Γ A A' V :
     okV ℓ A' -> ℓ ∣ Σ ∣ Γ ⊢v V : einst A A' ->
     ℓ ∣ Σ ∣ Γ ⊢v VPack A A' V : TEx A
