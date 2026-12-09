@@ -67,10 +67,18 @@ def prepare(directory):
     for patch in (control / "control.patch", scripted / "scripted.patch"):
         with patch.open() as patch_input:
             subprocess.run(["patch", "--silent", "-p1"], cwd=model, stdin=patch_input, check=True)
-    autosubst = os.environ.get("AUTOSUBST", str(Path.home() / ".local/bin/autosubst"))
+    autosubst = (os.environ.get("AUTOSUBST") or shutil.which("autosubst")
+                 or str(Path.home() / ".local/bin/autosubst"))
+    if not os.access(autosubst, os.X_OK):
+        sys.exit(f"Autosubst generator not found at {autosubst}. Install coq-autosubst-ocaml "
+                 "1.1+8.20 (see the README) and set AUTOSUBST to its executable.")
     subprocess.run([autosubst, "UC.sig", "-o", "gen/UC_syntax.v", "-s", "ucoq",
                     "-v", "ge813", "-f", "-no-static"], cwd=model, check=True)
     generated = model / "gen/UC_syntax.v"
+    if not generated.exists():
+        # The Rocq 9 build of the generator rejects `-s ucoq` but still exits 0.
+        sys.exit(f"{autosubst} wrote no gen/UC_syntax.v. The build needs coq-autosubst-ocaml "
+                 "1.1+8.20, which accepts `-s ucoq`.")
     gen_text = generated.read_text().replace("Require Import core unscoped.",
                                              "Require Import Revive.gen.core Revive.gen.unscoped.")
     gen_text = re.sub(r"(?m)^Arguments.*$",
@@ -93,7 +101,7 @@ def build(directory, targets, kernel_check):
     prepare(directory)
     env = os.environ.copy()
     if shutil.which("rocq") is None:
-        env["PATH"] = str(Path.home() / ".opam/rocq-9.1/bin") + os.pathsep + env["PATH"]
+        sys.exit("rocq is not on PATH. Load the Rocq 9.3 opam switch first (see the README).")
     sources = sorted(str(src.relative_to(directory)) for src in (directory / "Revive").rglob("*.v"))
     subprocess.run(["rocq", "-v"], cwd=directory, env=env, check=True)
     subprocess.run(["rocq", "makefile", "-Q", "Revive", "Revive", "-arg", "-w",
