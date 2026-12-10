@@ -16,7 +16,6 @@ TProd : vty -> vty -> vty
 TU    : cty -> vty
 TCase : vty -> vty
 TOSum : vty
-TEx   : (bind vty in vty) -> vty
 
 -- computation types
 TObs  : cty
@@ -31,8 +30,6 @@ VPair  : vl -> vl -> vl
 VThunk : cm -> vl
 VInj   : vl -> vl -> vl
 VCase  : nat -> vl
--- pack⟨A', V⟩ at ∃X. A: the ∃ body A, the witness A', the contents V
-VPack  : (bind vty in vty) -> vty -> vl -> vl
 
 -- computations
 Force   : vl -> cm
@@ -49,8 +46,6 @@ Err     : cm
 Fix     : cty -> (bind vl in cm) -> cm
 New     : vty -> (bind vl in cm) -> cm
 RecOSum : vl -> vl -> (bind vl in cm) -> cm -> cm
--- unpack V as ⟨X, x⟩ in M, annotated with the ∃ body A of V : ∃X. A and the result type B̲ (X ∉ B̲)
-Unpack  : (bind vty in vty) -> cty -> vl -> (bind vty,vl in cm) -> cm
 
 -- ---------- The parametricity logic for L ----------
 -- Variable sorts added: ltm (logical variables). Computations enter the logic as thunks.

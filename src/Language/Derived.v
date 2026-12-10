@@ -4,8 +4,8 @@
      x ← M; N := M[B̲] (thunk (λx:A. N)) *)
 
 From Stdlib Require Import List.
-Require Import Revive.gen.unscoped.
-From Revive.FreshParam Require Export Typing.
+Require Import unscoped.
+From Revive.FreshParam.Language Require Export Typing.
 Import ListNotations.
 
 Definition FTy (A : vty) : cty :=

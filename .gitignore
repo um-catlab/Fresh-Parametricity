@@ -11,3 +11,18 @@
 _build/*
 MAlonzo
 /AGENTS.md
+!src/autosubst/core.v
+!src/autosubst/unscoped.v
+
+# Rocq build (src/)
+_opam/
+*.vo
+*.vos
+*.vok
+*.glob
+.*.aux
+.lia.cache
+.Makefile.rocq.d
+src/Makefile.rocq
+src/Makefile.rocq.conf
+src/*/*_syntax.v

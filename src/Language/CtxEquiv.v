@@ -9,8 +9,8 @@
    By type safety, programs with the same outcome also agree on divergence. *)
 
 From Stdlib Require Import List.
-Require Import Revive.gen.unscoped.
-From Revive.FreshParam Require Export Derived OpSem Safety.
+Require Import unscoped.
+From Revive.FreshParam.Language Require Export Derived OpSem Safety.
 Import ListNotations.
 
 Inductive cctx : Type :=
@@ -35,15 +35,12 @@ Inductive cctx : Type :=
 | CRecOSum1 (s : vl) (C : vctx) (M N : cm)
 | CRecOSum2 (s V : vl) (C : cctx) (N : cm)
 | CRecOSum3 (s V : vl) (M : cm) (C : cctx)
-| CUnpack0 (A : vty) (B : cty) (C : vctx) (M : cm)
-| CUnpack1 (A : vty) (B : cty) (V : vl) (C : cctx)
 with vctx : Type :=
 | VCPairL (C : vctx) (W : vl)
 | VCPairR (V : vl) (C : vctx)
 | VCThunk (C : cctx)
 | VCInjL (C : vctx) (V : vl)
-| VCInjR (s : vl) (C : vctx)
-| VCPack (A A' : vty) (C : vctx).
+| VCInjR (s : vl) (C : vctx).
 
 Fixpoint cplug (C : cctx) (M : cm) : cm :=
   match C with
@@ -68,8 +65,6 @@ Fixpoint cplug (C : cctx) (M : cm) : cm :=
   | CRecOSum1 s C M1 M2 => RecOSum s (vplug C M) M1 M2
   | CRecOSum2 s V C M2 => RecOSum s V (cplug C M) M2
   | CRecOSum3 s V M1 C => RecOSum s V M1 (cplug C M)
-  | CUnpack0 A B C M1 => Unpack A B (vplug C M) M1
-  | CUnpack1 A B V C => Unpack A B V (cplug C M)
   end
 with vplug (C : vctx) (M : cm) : vl :=
   match C with
@@ -78,7 +73,6 @@ with vplug (C : vctx) (M : cm) : vl :=
   | VCThunk C => VThunk (cplug C M)
   | VCInjL C V => VInj (vplug C M) V
   | VCInjR s C => VInj s (vplug C M)
-  | VCPack A A' C => VPack A A' (vplug C M)
   end.
 
 Scheme cctx_ind' := Induction for cctx Sort Prop
@@ -159,14 +153,6 @@ Inductive cctx_typed (ℓ : lang) (Γ : list vty) (B : cty) : cctx -> list vty -
     ℓ = L_OSum -> ℓ ∣ [] ∣ Γ' ⊢v s : TCase A -> ℓ ∣ [] ∣ Γ' ⊢v V : TOSum ->
     ℓ ∣ [] ∣ A :: Γ' ⊢c M : B' -> ℓ ∣ Γ ⊢ B ⇝c C : Γ' ⊢ B' ->
     ℓ ∣ Γ ⊢ B ⇝c CRecOSum3 s V M C : Γ' ⊢ B'
-| CT_Unpack0 C M Γ' A B' :
-    okC ℓ B' -> ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ TEx A ->
-    ℓ ∣ [] ∣ A :: shiftV Γ' ⊢c M : ren_cty shift id B' ->
-    ℓ ∣ Γ ⊢ B ⇝c CUnpack0 A B' C M : Γ' ⊢ B'
-| CT_Unpack1 V C Γ' A B' :
-    okC ℓ B' -> ℓ ∣ [] ∣ Γ' ⊢v V : TEx A ->
-    ℓ ∣ Γ ⊢ B ⇝c C : A :: shiftV Γ' ⊢ ren_cty shift id B' ->
-    ℓ ∣ Γ ⊢ B ⇝c CUnpack1 A B' V C : Γ' ⊢ B'
 with vctx_typed (ℓ : lang) (Γ : list vty) (B : cty) : vctx -> list vty -> vty -> Prop :=
 | VCT_PairL C W Γ' A A' :
     ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ A -> ℓ ∣ [] ∣ Γ' ⊢v W : A' ->
@@ -183,9 +169,6 @@ with vctx_typed (ℓ : lang) (Γ : list vty) (B : cty) : vctx -> list vty -> vty
 | VCT_InjR s C Γ' A :
     ℓ = L_OSum -> ℓ ∣ [] ∣ Γ' ⊢v s : TCase A -> ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ A ->
     ℓ ∣ Γ ⊢ B ⇝v VCInjR s C : Γ' ⊢ TOSum
-| VCT_Pack C A A' Γ' :
-    okV ℓ A' -> ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ einst A A' ->
-    ℓ ∣ Γ ⊢ B ⇝v VCPack A A' C : Γ' ⊢ TEx A
 where "ℓ ∣ Γ ⊢ B ⇝c C : Γ' ⊢ B'" := (cctx_typed ℓ Γ B C Γ' B')
   and "ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ A'" := (vctx_typed ℓ Γ B C Γ' A').
 
@@ -228,8 +211,6 @@ Fixpoint ccomp (C D : cctx) : cctx :=
   | CRecOSum1 s C M N => CRecOSum1 s (vcomp C D) M N
   | CRecOSum2 s V C N => CRecOSum2 s V (ccomp C D) N
   | CRecOSum3 s V M C => CRecOSum3 s V M (ccomp C D)
-  | CUnpack0 A B C M => CUnpack0 A B (vcomp C D) M
-  | CUnpack1 A B V C => CUnpack1 A B V (ccomp C D)
   end
 with vcomp (C : vctx) (D : cctx) : vctx :=
   match C with
@@ -238,7 +219,6 @@ with vcomp (C : vctx) (D : cctx) : vctx :=
   | VCThunk C => VCThunk (ccomp C D)
   | VCInjL C V => VCInjL (vcomp C D) V
   | VCInjR s C => VCInjR s (vcomp C D)
-  | VCPack A A' C => VCPack A A' (vcomp C D)
   end.
 
 Lemma plug_comp D M :

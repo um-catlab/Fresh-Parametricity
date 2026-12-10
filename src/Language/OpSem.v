@@ -5,8 +5,8 @@
    L programs never allocate. *)
 
 From Stdlib Require Import List.
-Require Import Revive.gen.unscoped.
-From Revive.FreshParam Require Export Syntax.
+Require Import unscoped.
+From Revive.FreshParam.Language Require Export Syntax.
 Import ListNotations.
 
 Reserved Notation "⟨ Σ ∣ M ⟩ ↦ ⟨ Σ' ∣ M' ⟩" (at level 70, Σ at level 0, Σ' at level 0).
@@ -30,8 +30,6 @@ Inductive step : list vty -> cm -> list vty -> cm -> Prop :=
 | S_ErrApp Σ V :        ⟨Σ ∣ App Err V⟩ ↦ ⟨Σ ∣ Err⟩
 | S_ErrAppV Σ A :       ⟨Σ ∣ TAppV Err A⟩ ↦ ⟨Σ ∣ Err⟩
 | S_ErrAppC Σ B :       ⟨Σ ∣ TAppC Err B⟩ ↦ ⟨Σ ∣ Err⟩
-| S_Unpack Σ A0 B A A' V M :
-                        ⟨Σ ∣ Unpack A0 B (VPack A A' V) M⟩ ↦ ⟨Σ ∣ unpack_subst M A' V⟩
 where "⟨ Σ ∣ M ⟩ ↦ ⟨ Σ' ∣ M' ⟩" := (step Σ M Σ' M').
 
 Reserved Notation "⟨ Σ ∣ M ⟩ ↦* ⟨ Σ' ∣ M' ⟩" (at level 70, Σ at level 0, Σ' at level 0).

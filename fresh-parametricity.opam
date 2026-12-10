@@ -1,0 +1,19 @@
+opam-version: "2.0"
+name: "fresh-parametricity"
+synopsis: "Parametricity for polymorphic CBPV and fresh case names: the toolchain"
+description: """
+Pins the one toolchain this repository builds with. Create a switch for it once,
+in the repository root:
+  opam switch create . --deps-only -y
+then build with
+  make -C src
+"""
+maintainer: "Eric Bond"
+authors: "Eric Bond"
+license: "MIT"
+depends: [
+  "ocaml-base-compiler" {= "4.14.2"}
+  "rocq-core" {= "9.0.1"}
+  "rocq-stdlib" {= "9.1.0"}
+  "rocq-autosubst-ocaml" {= "1.1+9.0"}
+]
