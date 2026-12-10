@@ -9,8 +9,9 @@ gives contextual equivalence in L_OSum.
 | `Wrapper/` | the translation from L to L_OSum, the wrapper, and wrapped ⟺ literal, closed and open |
 | `Wrapper2/` | in progress: the same theorem with the simulation split into an allocation relation and an η relation (see its README) |
 | `Realizers/` | the untyped realizers (`UC.sig`): steps with catch, abort and choose; execution and ∼; unwinding |
-| `Model/` | the PER model of L: ⊤⊤, semantic types, erasure, compatibility lemmas, the fundamental lemma, and soundness of the equational theory |
-| `Logic/` | the logic over L: syntax, formation and derivations (soundness not started) |
+| `Model/` | the PER model of L: ⊤⊤, semantic types, erasure, compatibility lemmas, the fundamental lemma, and soundness of the equational theory; the model of the logic, identity extension, and soundness of the logic (`LogicSound.v`) |
+| `Logic/` | the logic over L: syntax, formation, substitution and derivations (soundness is in `Model/`) |
+| `Examples/` | proofs in the logic: support for derivations (`Tactics.v`), and representation independence for a flipper (`Flipper.v`) |
 | `Emit/`, `Ground/` | placeholders for the interpretation of L_OSum and the ground characterization |
 | `autosubst/` | the Autosubst support library (`core.v`, `unscoped.v`), used as is |
 

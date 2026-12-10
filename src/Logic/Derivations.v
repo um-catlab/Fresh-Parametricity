@@ -96,21 +96,35 @@ with relC (B : cty) (ρ : renv) {struct B} : ltm :=
 
 Reserved Notation "Γ ⨾ Δ ⨾ Φ ⊩ φ" (at level 70, Δ at next level, Φ at next level, φ at level 98).
 
+(* Presupposition. A sequent Γ ⨾ Δ ⨾ Φ ⊩ φ is presupposed well formed: φ and every
+   hypothesis in Φ are propositions in Γ ⨾ Δ. Validity (Model/LogicSound.v) quantifies over
+   their formation derivations instead of asking for them. Each rule keeps this true from
+   its conclusion up to its premises, so a rule carries a formation premise only for a
+   formula or term above the line that does not appear below it: a formula that disappears
+   (the φ of ⇒E, the ∀ eliminated by ∀E, the equation of a congruence on an eliminator, the
+   admissibility of D_FixInd and of each relation in D_CompRel). What appears below is well
+   formed by presupposition; a premise that weakens the context or substitutes into a formula
+   of the conclusion is well formed by the formation lemmas of Logic/TypingSubst.v. *)
+
 Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
 | D_Hyp Γ Δ Φ φ :
     In φ Φ ->
     Γ ⨾ Δ ⨾ Φ ⊩ φ
+(* conversion: φ must be well formed, since the typed conversion presupposes both sides are *)
 | D_Conv Γ Δ Φ φ ψ :
-    Γ ⨾ Δ ⨾ Φ ⊩ φ -> lconv φ ψ ->
+    Γ ⨾ Δ ⊢ₗ φ : LProp -> Γ ⨾ Δ ⨾ Φ ⊩ φ -> Γ ⨾ Δ ⊢ₗ φ ≡ ψ : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ ψ
 (* implication *)
 | D_ImpI Γ Δ Φ φ ψ :  Γ ⨾ Δ ⨾ φ :: Φ ⊩ ψ -> Γ ⨾ Δ ⨾ Φ ⊩ φ ⇒ ψ
-| D_ImpE Γ Δ Φ φ ψ :  Γ ⨾ Δ ⨾ Φ ⊩ φ ⇒ ψ -> Γ ⨾ Δ ⨾ Φ ⊩ φ -> Γ ⨾ Δ ⨾ Φ ⊩ ψ
+| D_ImpE Γ Δ Φ φ ψ :
+    Γ ⨾ Δ ⊢ₗ φ : LProp ->
+    Γ ⨾ Δ ⨾ Φ ⊩ φ ⇒ ψ -> Γ ⨾ Δ ⨾ Φ ⊩ φ -> Γ ⨾ Δ ⨾ Φ ⊩ ψ
 (* ∀ over values *)
 | D_AllVI Γ Δ Φ A φ :
     A :: Γ ⨾ Δ ⨾ map lift_vl Φ ⊩ φ ->
     Γ ⨾ Δ ⨾ Φ ⊩ ∀ᵥ A, φ
 | D_AllVE Γ Δ Φ A φ V :
+    Γ ⨾ Δ ⊢ₗ (∀ᵥ A, φ) : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ ∀ᵥ A, φ -> Γ ⊢L_v V : A ->
     Γ ⨾ Δ ⨾ Φ ⊩ φ.[V/𝑥]ˡ
 (* ∀ over logical terms *)
@@ -118,6 +132,7 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
     Γ ⨾ τ :: Δ ⨾ map lift_ltm Φ ⊩ φ ->
     Γ ⨾ Δ ⨾ Φ ⊩ ∀ₗ τ, φ
 | D_AllLE Γ Δ Φ τ φ e :
+    Γ ⨾ Δ ⊢ₗ (∀ₗ τ, φ) : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ ∀ₗ τ, φ -> Γ ⨾ Δ ⊢ₗ e : τ ->
     Γ ⨾ Δ ⨾ Φ ⊩ φ.[e/𝑝]ˡ
 (* ∀ over value types and computation types *)
@@ -125,12 +140,14 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
     shiftV Γ ⨾ shiftLV Δ ⨾ map lift_vty Φ ⊩ φ ->
     Γ ⨾ Δ ⨾ Φ ⊩ PAllTV φ
 | D_AllTVE Γ Δ Φ φ A :
+    Γ ⨾ Δ ⊢ₗ PAllTV φ : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ PAllTV φ -> A ∈ᵛ L ->
     Γ ⨾ Δ ⨾ Φ ⊩ φ.[A/𝑋]ˡ
 | D_AllTCI Γ Δ Φ φ :
     shiftC Γ ⨾ shiftLC Δ ⨾ map lift_cty Φ ⊩ φ ->
     Γ ⨾ Δ ⨾ Φ ⊩ PAllTC φ
 | D_AllTCE Γ Δ Φ φ B :
+    Γ ⨾ Δ ⊢ₗ PAllTC φ : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ PAllTC φ -> B ∈ᶜ L ->
     Γ ⨾ Δ ⨾ Φ ⊩ φ.[B/𝑋̲]ˡ
 (* equality of values: reflexivity and Leibniz substitution *)
@@ -138,7 +155,7 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
     Γ ⊢L_v V : A ->
     Γ ⨾ Δ ⨾ Φ ⊩ V =[A] V
 | D_Subst Γ Δ Φ A V W φ :
-    A :: Γ ⨾ Δ ⊢ₗ φ : LProp ->
+    A :: Γ ⨾ Δ ⊢ₗ φ : LProp -> Γ ⨾ Δ ⊢ₗ (V =[A] W) : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ V =[A] W -> Γ ⨾ Δ ⨾ Φ ⊩ φ.[V/𝑥]ˡ ->
     Γ ⨾ Δ ⨾ Φ ⊩ φ.[W/𝑥]ˡ
 (* the equational theory of L (Language/EqTheory.v) *)
@@ -155,12 +172,15 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
 (* congruence in computation positions: Leibniz only substitutes values, so a computation
    inside a computation needs its own rule, one per position *)
 | D_CongApp Γ Δ Φ A B M N V :
+    Γ ⨾ Δ ⊢ₗ (M =ᶜ[A → B] N) : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ M =ᶜ[A → B] N -> Γ ⊢L_v V : A ->
     Γ ⨾ Δ ⨾ Φ ⊩ M · V =ᶜ[B] N · V
 | D_CongTAppV Γ Δ Φ B M N A :
+    Γ ⨾ Δ ⊢ₗ (M =ᶜ[∀ᵛ B] N) : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ M =ᶜ[∀ᵛ B] N -> A ∈ᵛ L ->
     Γ ⨾ Δ ⨾ Φ ⊩ M ·ᵛ A =ᶜ[B.[A/𝑋]] N ·ᵛ A
 | D_CongTAppC Γ Δ Φ B M N B' :
+    Γ ⨾ Δ ⊢ₗ (M =ᶜ[∀ᶜ B] N) : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ M =ᶜ[∀ᶜ B] N -> B' ∈ᶜ L ->
     Γ ⨾ Δ ⨾ Φ ⊩ M ·ᶜ B' =ᶜ[B.[B'/𝑋̲]] N ·ᶜ B'
 | D_CongRecB Γ Δ Φ V M M' N N' B :
@@ -181,6 +201,7 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
     Γ ⨾ Δ ⨾ Φ ⊩ (Λᶜ M) =ᶜ[∀ᶜ B] (Λᶜ N)
 | D_XiProd Γ Δ Φ V M N A A' B :
     Γ ⊢L_v V : A × A' ->
+    A' :: A :: Γ ⨾ Δ ⊢ₗ (M =ᶜ[B] N) : LProp ->
     A' :: A :: Γ ⨾ Δ ⨾ map (fun φ => φ.[↑𝑥]ˡ.[↑𝑥]ˡ) Φ ⊩ M =ᶜ[B] N ->
     Γ ⨾ Δ ⨾ Φ ⊩ (unpair V in M) =ᶜ[B] (unpair V in N)
 | D_XiFix Γ Δ Φ B M N :
@@ -205,6 +226,7 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
     B ∈ᶜ L ->
     Γ ⨾ Δ ⨾ Φ ⊩ PAdm B B (eqR (U B))
 | D_FixInd Γ Δ Φ B B' R :
+    Γ ⨾ Δ ⊢ₗ PAdm B B' R : LProp ->
     Γ ⨾ Δ ⨾ Φ ⊩ PAdm B B' R ->
     Γ ⨾ Δ ⨾ Φ ⊩ FixClosed B B' R
 (* computation types are algebras: their relations relate ℧ to ℧ and are admissible
@@ -213,6 +235,7 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
     B ∈ᶜ L ->
     (forall X, Γ ⨾ Δ ⊢ₗ vRel ρ X : Rel (vL ρ X) (vR ρ X)) ->
     (forall X, Γ ⨾ Δ ⊢ₗ cRel ρ X : CRel (cL ρ X) (cR ρ X)) ->
+    (forall X, Γ ⨾ Δ ⊢ₗ CompRel (cL ρ X) (cR ρ X) (cRel ρ X) : LProp) ->
     (forall X, Γ ⨾ Δ ⨾ Φ ⊩ CompRel (cL ρ X) (cR ρ X) (cRel ρ X)) ->
     Γ ⨾ Δ ⨾ Φ ⊩ CompRel (tLC ρ B) (tRC ρ B) (relC B ρ)
 where "Γ ⨾ Δ ⨾ Φ ⊩ φ" := (deriv Γ Δ Φ φ).

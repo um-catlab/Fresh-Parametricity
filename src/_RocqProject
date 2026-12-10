@@ -7,6 +7,7 @@
 -Q Realizers Revive.FreshParam.Realizers
 -Q Model Revive.FreshParam.Model
 -Q Logic Revive.FreshParam.Logic
+-Q Examples Revive.FreshParam.Examples
 -arg -w -arg -notation-overridden
 
 autosubst/core.v
@@ -29,9 +30,22 @@ Model/EqSound.v
 Model/Model.v
 Model/SemSubst.v
 Model/TT.v
+Model/Domains.v
+Model/LogicDen.v
+Model/LogicResp.v
+Model/LogicCoherence.v
+Model/LogicSubst.v
+Model/LogicConv.v
+Model/LogicConnectives.v
+Model/LogicIdExt.v
+Model/LogicSound.v
 Logic/Syntax.v
 Logic/Typing.v
+Logic/TypingSubst.v
 Logic/Derivations.v
+Logic/RelFormation.v
+Examples/Tactics.v
+Examples/Flipper.v
 Realizers/Execution.v
 Realizers/Steps.v
 Realizers/Unwind.v
