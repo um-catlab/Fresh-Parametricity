@@ -1,0 +1,38 @@
+-Q syntax ""
+-Q EqTheory EqTheory
+-Q Language Language
+-Q LogicDeep LogicDeep
+-Q LogicShallow LogicShallow
+-Q Model Model
+
+syntax/core.v
+syntax/unscoped.v
+syntax/Syntax.v
+syntax/Untyped.v
+EqTheory/EqTheory.v
+EqTheory/Soundness.v
+Language/ClosedReturns.v
+Language/Erasure.v
+Language/OpSem.v
+Language/Scoping.v
+Language/Subst.v
+Language/TypingRen.v
+Language/Typing.v
+LogicDeep/LogicCoherence.v
+LogicDeep/LogicDenotation.v
+LogicDeep/LogicFundamental.v
+LogicDeep/LogicRen.v
+LogicDeep/LogicRules.v
+LogicDeep/LogicSubst.v
+LogicDeep/LogicTyping.v
+LogicDeep/LogicValid.v
+LogicShallow/Derived.v
+LogicShallow/Examples.v
+LogicShallow/Interface.v
+LogicShallow/PERModel.v
+LogicShallow/RelInterp.v
+Model/Fundamental.v
+Model/PER.v
+Model/SemSubst.v
+Model/Trackers.v
+Model/Types.v

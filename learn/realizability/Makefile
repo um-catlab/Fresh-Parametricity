@@ -1,38 +1,20 @@
-BUILD := ../../_build/realizability/lib
-ROCQ ?= rocq
-AUTOSUBST ?= autosubst
-COMPILE = $(ROCQ) c -Q . "" -Q $(BUILD) ""
+# Build for learn/realizability. Toolchain: ../../fresh-parametricity.opam (see the README).
+# make (1) generates the syntax from each .sig with Autosubst, then (2) compiles
+# everything listed in _RocqProject; Rocq works out the order.
 
-.PHONY: check
-check: $(addprefix $(BUILD)/,Fundamental.vo EqTheory.vo Soundness.vo SetoidVersion/SetoidVersion.vo)
+SYNTAX := PCBPV.v UCBPV.v
 
-$(BUILD) $(BUILD)/SetoidVersion:
-	mkdir -p $@
+all: $(SYNTAX) Makefile.rocq
+	$(MAKE) -f Makefile.rocq
 
-$(BUILD)/core.v $(BUILD)/unscoped.v: $(BUILD)/%.v: autosubst/%.v | $(BUILD)
-	cp $< $@
+%.v: %.sig
+	autosubst -s urocq -v ge813 -no-static -f -o $@ $<
 
-$(BUILD)/PCBPV.v $(BUILD)/UCBPV.v: $(BUILD)/%.v: %.sig | $(BUILD)
-	$(AUTOSUBST) -s ucoq -v ge813 -no-static -f -o $@ $<
+Makefile.rocq: _RocqProject
+	rocq makefile -f _RocqProject -o Makefile.rocq
 
-$(addprefix $(BUILD)/,core.vo unscoped.vo PCBPV.vo UCBPV.vo): $(BUILD)/%.vo: $(BUILD)/%.v
-	$(COMPILE) $<
+clean:
+	if [ -f Makefile.rocq ]; then $(MAKE) -f Makefile.rocq clean; fi
+	rm -f $(SYNTAX) Makefile.rocq Makefile.rocq.conf
 
-$(BUILD)/%.vo: %.v | $(BUILD)
-	$(COMPILE) -o $@ $<
-
-$(BUILD)/unscoped.vo: $(BUILD)/core.vo
-$(BUILD)/PCBPV.vo $(BUILD)/UCBPV.vo: $(BUILD)/unscoped.vo
-$(BUILD)/Typing.vo: $(BUILD)/PCBPV.vo
-$(BUILD)/Scoping.vo: $(BUILD)/UCBPV.vo
-$(BUILD)/OpSem.vo: $(BUILD)/UCBPV.vo
-$(BUILD)/ClosedReturns.vo: $(BUILD)/OpSem.vo $(BUILD)/Scoping.vo
-$(BUILD)/Erasure.vo: $(BUILD)/PCBPV.vo $(BUILD)/UCBPV.vo
-$(BUILD)/Denotation.vo: $(BUILD)/Scoping.vo $(BUILD)/PCBPV.vo $(BUILD)/PER.vo $(BUILD)/Erasure.vo $(BUILD)/OpSem.vo $(BUILD)/ClosedReturns.vo
-$(BUILD)/Fundamental.vo: $(BUILD)/Denotation.vo $(BUILD)/Typing.vo
-$(BUILD)/EqTheory.vo: $(BUILD)/Typing.vo
-$(BUILD)/Soundness.vo: $(BUILD)/EqTheory.vo $(BUILD)/Fundamental.vo $(BUILD)/PER.vo $(BUILD)/OpSem.vo $(BUILD)/Erasure.vo
-$(BUILD)/SetoidVersion/BetaConversion.vo: $(BUILD)/UCBPV.vo | $(BUILD)/SetoidVersion
-$(BUILD)/SetoidVersion/SetoidVersion.vo: $(BUILD)/SetoidVersion/BetaConversion.vo $(BUILD)/Scoping.vo $(BUILD)/PER.vo
-
-.DELETE_ON_ERROR:
+.PHONY: all clean

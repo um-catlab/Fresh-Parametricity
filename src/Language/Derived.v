@@ -17,7 +17,7 @@ Definition ret (A : vty) (V : vl) : cm :=
 
 Definition bind (A : vty) (B : cty) (M N : cm) : cm := App (TAppC M B) (VThunk (Lam A N)).
 
-Lemma okV_k ℓ A : okV ℓ A -> okV ℓ (TU (TArr (ren_vty id shift A) (var_cty 0))).
+Lemma okV_k ℓ A : A ∈ᵛ ℓ -> TU (TArr (ren_vty id shift A) (var_cty 0)) ∈ᵛ ℓ.
 Proof. destruct ℓ; cbn; [rewrite (proj1 pl_ren); intros ->|]; auto. Qed.
 
 Lemma ren_ok_shiftC_cons Γ K : ren_ok id shift shift Γ (K :: shiftC Γ).
@@ -31,7 +31,7 @@ Proof.
 Qed.
 
 Lemma T_Ret ℓ Σ Γ A V :
-  okV ℓ A -> ℓ ∣ Σ ∣ Γ ⊢v V : A -> ℓ ∣ Σ ∣ Γ ⊢c ret A V : FTy A.
+  A ∈ᵛ ℓ -> ℓ ∣ Σ ∣ Γ ⊢v V : A -> ℓ ∣ Σ ∣ Γ ⊢c ret A V : FTy A.
 Proof.
   intros HA HV. constructor. constructor; [apply okV_k, HA |].
   econstructor.
@@ -40,7 +40,7 @@ Proof.
 Qed.
 
 Lemma T_Bind ℓ Σ Γ A B M N :
-  okV ℓ A -> okC ℓ B -> ℓ ∣ Σ ∣ Γ ⊢c M : FTy A -> ℓ ∣ Σ ∣ A :: Γ ⊢c N : B ->
+  A ∈ᵛ ℓ -> B ∈ᶜ ℓ -> ℓ ∣ Σ ∣ Γ ⊢c M : FTy A -> ℓ ∣ Σ ∣ A :: Γ ⊢c N : B ->
   ℓ ∣ Σ ∣ Γ ⊢c bind A B M N : B.
 Proof.
   intros HA HB HM HN. apply (T_App _ _ _ _ _ (TU (TArr A B))).

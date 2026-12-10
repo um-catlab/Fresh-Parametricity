@@ -1,5 +1,5 @@
 -- L is polymorphic CBPV with error and recursion. L_OSum extends L with Case, OSum, and new.
--- Both languages share this syntax. Typing.v selects the language. The logic for L (PLLogic.v) is at the end.
+-- Both languages share this syntax. Typing.v selects the language. The logic (Logic/) is at the end.
 -- Variable sorts: vty (value type variables X), cty (computation type variables X̲), vl (term variables x).
 -- Case names are runtime constants (VCase n), not variables.
 
@@ -47,7 +47,7 @@ Fix     : cty -> (bind vl in cm) -> cm
 New     : vty -> (bind vl in cm) -> cm
 RecOSum : vl -> vl -> (bind vl in cm) -> cm -> cm
 
--- ---------- The parametricity logic for L ----------
+-- ---------- The logic ----------
 -- Variable sorts added: ltm (logical variables). Computations enter the logic as thunks.
 
 lty : Type

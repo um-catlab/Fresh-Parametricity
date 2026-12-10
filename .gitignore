@@ -23,6 +23,11 @@ _opam/
 .*.aux
 .lia.cache
 .Makefile.rocq.d
-src/Makefile.rocq
-src/Makefile.rocq.conf
+Makefile.rocq
+Makefile.rocq.conf
 src/*/*_syntax.v
+learn/realizability/PCBPV.v
+learn/realizability/UCBPV.v
+learn/*/syntax/Syntax.v
+learn/*/syntax/Untyped.v
+learn/*/syntax/SyntaxOSum.v

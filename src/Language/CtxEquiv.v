@@ -93,7 +93,7 @@ Inductive cctx_typed (ℓ : lang) (Γ : list vty) (B : cty) : cctx -> list vty -
     ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ TU B' ->
     ℓ ∣ Γ ⊢ B ⇝c CForce C : Γ' ⊢ B'
 | CT_Lam C Γ' A B' :
-    okV ℓ A -> ℓ ∣ Γ ⊢ B ⇝c C : A :: Γ' ⊢ B' ->
+    A ∈ᵛ ℓ -> ℓ ∣ Γ ⊢ B ⇝c C : A :: Γ' ⊢ B' ->
     ℓ ∣ Γ ⊢ B ⇝c CLam A C : Γ' ⊢ TArr A B'
 | CT_AppL C V Γ' A B' :
     ℓ ∣ Γ ⊢ B ⇝c C : Γ' ⊢ TArr A B' -> ℓ ∣ [] ∣ Γ' ⊢v V : A ->
@@ -105,13 +105,13 @@ Inductive cctx_typed (ℓ : lang) (Γ : list vty) (B : cty) : cctx -> list vty -
     ℓ ∣ Γ ⊢ B ⇝c C : shiftV Γ' ⊢ B' ->
     ℓ ∣ Γ ⊢ B ⇝c CTLamV C : Γ' ⊢ TAllV B'
 | CT_TAppV C A Γ' B' :
-    okV ℓ A -> ℓ ∣ Γ ⊢ B ⇝c C : Γ' ⊢ TAllV B' ->
+    A ∈ᵛ ℓ -> ℓ ∣ Γ ⊢ B ⇝c C : Γ' ⊢ TAllV B' ->
     ℓ ∣ Γ ⊢ B ⇝c CTAppV C A : Γ' ⊢ vinst B' A
 | CT_TLamC C Γ' B' :
     ℓ ∣ Γ ⊢ B ⇝c C : shiftC Γ' ⊢ B' ->
     ℓ ∣ Γ ⊢ B ⇝c CTLamC C : Γ' ⊢ TAllC B'
 | CT_TAppC C B1 Γ' B' :
-    okC ℓ B1 -> ℓ ∣ Γ ⊢ B ⇝c C : Γ' ⊢ TAllC B' ->
+    B1 ∈ᶜ ℓ -> ℓ ∣ Γ ⊢ B ⇝c C : Γ' ⊢ TAllC B' ->
     ℓ ∣ Γ ⊢ B ⇝c CTAppC C B1 : Γ' ⊢ cinst B' B1
 | CT_RecB0 C M N Γ' B' :
     ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ TBool -> ℓ ∣ [] ∣ Γ' ⊢c M : B' -> ℓ ∣ [] ∣ Γ' ⊢c N : B' ->
@@ -132,7 +132,7 @@ Inductive cctx_typed (ℓ : lang) (Γ : list vty) (B : cty) : cctx -> list vty -
     ℓ ∣ Γ ⊢ B ⇝v C : Γ' ⊢ TBool ->
     ℓ ∣ Γ ⊢ B ⇝c CHalt C : Γ' ⊢ TObs
 | CT_Fix C Γ' B' :
-    okC ℓ B' -> ℓ ∣ Γ ⊢ B ⇝c C : TU B' :: Γ' ⊢ B' ->
+    B' ∈ᶜ ℓ -> ℓ ∣ Γ ⊢ B ⇝c C : TU B' :: Γ' ⊢ B' ->
     ℓ ∣ Γ ⊢ B ⇝c CFix B' C : Γ' ⊢ B'
 | CT_New C A Γ' B' :
     ℓ = L_OSum -> ℓ ∣ Γ ⊢ B ⇝c C : TCase A :: Γ' ⊢ B' ->

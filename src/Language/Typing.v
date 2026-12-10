@@ -15,6 +15,10 @@ Inductive lang := L | L_OSum.
 Definition okV (ℓ : lang) (A : vty) : Prop := match ℓ with L => plV A = true | L_OSum => True end.
 Definition okC (ℓ : lang) (B : cty) : Prop := match ℓ with L => plC B = true | L_OSum => True end.
 
+(* A ∈ᵛ ℓ, B̲ ∈ᶜ ℓ: A, B̲ are types of ℓ (for L, they mention neither Case nor OSum) *)
+Notation "A ∈ᵛ ℓ" := (okV ℓ A) (at level 70, no associativity).
+Notation "B ∈ᶜ ℓ" := (okC ℓ B) (at level 70, no associativity).
+
 Reserved Notation "ℓ ∣ Σ ∣ Γ ⊢v V : A" (at level 70, Σ at next level, Γ at next level, V at next level).
 Reserved Notation "ℓ ∣ Σ ∣ Γ ⊢c M : B" (at level 70, Σ at next level, Γ at next level, M at next level).
 
@@ -41,7 +45,7 @@ with ctyped (ℓ : lang) : list vty -> list vty -> cm -> cty -> Prop :=
     ℓ ∣ Σ ∣ Γ ⊢v V : TU B ->
     ℓ ∣ Σ ∣ Γ ⊢c Force V : B
 | T_Lam Σ Γ A M B :
-    okV ℓ A -> ℓ ∣ Σ ∣ A :: Γ ⊢c M : B ->
+    A ∈ᵛ ℓ -> ℓ ∣ Σ ∣ A :: Γ ⊢c M : B ->
     ℓ ∣ Σ ∣ Γ ⊢c Lam A M : TArr A B
 | T_App Σ Γ M V A B :
     ℓ ∣ Σ ∣ Γ ⊢c M : TArr A B -> ℓ ∣ Σ ∣ Γ ⊢v V : A ->
@@ -50,13 +54,13 @@ with ctyped (ℓ : lang) : list vty -> list vty -> cm -> cty -> Prop :=
     ℓ ∣ shiftV Σ ∣ shiftV Γ ⊢c M : B ->
     ℓ ∣ Σ ∣ Γ ⊢c TLamV M : TAllV B
 | T_TAppV Σ Γ M B A :
-    okV ℓ A -> ℓ ∣ Σ ∣ Γ ⊢c M : TAllV B ->
+    A ∈ᵛ ℓ -> ℓ ∣ Σ ∣ Γ ⊢c M : TAllV B ->
     ℓ ∣ Σ ∣ Γ ⊢c TAppV M A : vinst B A
 | T_TLamC Σ Γ M B :
     ℓ ∣ shiftC Σ ∣ shiftC Γ ⊢c M : B ->
     ℓ ∣ Σ ∣ Γ ⊢c TLamC M : TAllC B
 | T_TAppC Σ Γ M B B' :
-    okC ℓ B' -> ℓ ∣ Σ ∣ Γ ⊢c M : TAllC B ->
+    B' ∈ᶜ ℓ -> ℓ ∣ Σ ∣ Γ ⊢c M : TAllC B ->
     ℓ ∣ Σ ∣ Γ ⊢c TAppC M B' : cinst B B'
 | T_RecB Σ Γ V M N B :
     ℓ ∣ Σ ∣ Γ ⊢v V : TBool -> ℓ ∣ Σ ∣ Γ ⊢c M : B -> ℓ ∣ Σ ∣ Γ ⊢c N : B ->
@@ -68,10 +72,10 @@ with ctyped (ℓ : lang) : list vty -> list vty -> cm -> cty -> Prop :=
     ℓ ∣ Σ ∣ Γ ⊢v V : TBool ->
     ℓ ∣ Σ ∣ Γ ⊢c Halt V : TObs
 | T_Err Σ Γ B :
-    okC ℓ B ->
+    B ∈ᶜ ℓ ->
     ℓ ∣ Σ ∣ Γ ⊢c Err : B
 | T_Fix Σ Γ B M :
-    okC ℓ B -> ℓ ∣ Σ ∣ TU B :: Γ ⊢c M : B ->
+    B ∈ᶜ ℓ -> ℓ ∣ Σ ∣ TU B :: Γ ⊢c M : B ->
     ℓ ∣ Σ ∣ Γ ⊢c Fix B M : B
 | T_New Σ Γ A M B :
     ℓ = L_OSum -> ℓ ∣ Σ ∣ TCase A :: Γ ⊢c M : B ->
@@ -89,10 +93,10 @@ Combined Scheme typed_ind from vtyped_ind', ctyped_ind'.
 
 (* ---------- Renaming preserves typing ---------- *)
 
-Lemma okV_ren ℓ A ξv ξc : okV ℓ A -> okV ℓ (ren_vty ξv ξc A).
+Lemma okV_ren ℓ A ξv ξc : A ∈ᵛ ℓ -> (ren_vty ξv ξc A) ∈ᵛ ℓ.
 Proof. destruct ℓ; cbn; [rewrite (proj1 pl_ren) | ]; auto. Qed.
 
-Lemma okC_ren ℓ B ξv ξc : okC ℓ B -> okC ℓ (ren_cty ξv ξc B).
+Lemma okC_ren ℓ B ξv ξc : B ∈ᶜ ℓ -> (ren_cty ξv ξc B) ∈ᶜ ℓ.
 Proof. destruct ℓ; cbn; [rewrite (proj2 pl_ren) | ]; auto. Qed.
 
 Lemma ren_vinst ξv ξc B A :

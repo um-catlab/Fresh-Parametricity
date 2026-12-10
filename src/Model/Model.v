@@ -2,7 +2,7 @@
    A value type is interpreted as a relation on realizer values, a computation type as a
    relation on realizer computations. Every computation relation is closed (TT.v): on the
    domains of its two sides it contains everything its stable tests cannot separate, so it
-   contains expansions, ℧ and the limits of approximants (fixpoint induction).
+   contains anti-reductions, ℧ and the limits of approximants (fixpoint induction).
      Obs        (halt b ↔ halt b)^⊤⊤; ⊤⊤ already relates two computations that both
                 diverge, both run to ℧, or both run to halt b, so no lifting is needed
      B̲₁ → B̲₂    related arguments, from the domains, to related results
@@ -80,9 +80,9 @@ Proof. split; intros; [eapply TTr_left | eapply TTr_right]; eassumption. Qed.
 Lemma closedR_TTr (P Q : crel) S : closedR P Q (TTr P Q S).
 Proof. intros c d _ _. apply TTr_idem. Qed.
 
-(* computation PERs are closed under expansion, contain ℧ and the approximants of fix *)
-Lemma per_expand (P : CPER) M N M' N' : M ⤳* N -> M' ⤳* N' -> P N N' -> P M M'.
-Proof. apply TT_expand. intros c d. apply cper_closed. Qed.
+(* computation PERs are closed under anti-reduction, contain ℧ and the approximants of fix *)
+Lemma per_antired (P : CPER) M N M' N' : M ⤳* N -> M' ⤳* N' -> P N N' -> P M M'.
+Proof. apply TT_antired. intros c d. apply cper_closed. Qed.
 
 Lemma per_err (P : CPER) : P UErr UErr.
 Proof. apply TT_err. intros c d. apply cper_closed. Qed.

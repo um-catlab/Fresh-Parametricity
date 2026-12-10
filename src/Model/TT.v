@@ -8,7 +8,7 @@
    For a relation S between two PERs P and Q, the relative closure TTr P Q S keeps only
    tests that are also stable on P (left) and Q (right), so it respects P and Q; S is
    closed relative to P and Q when it contains that closure on their domains.
-   Closed relations contain expansions along pure steps, relate ℧ to ℧ and fix₀ to fix₀,
+   Closed relations are closed under anti-reduction along pure steps, relate ℧ to ℧ and fix₀ to fix₀,
    and contain fix whenever they contain all its approximants (fixpoint induction). *)
 
 From Stdlib Require Import List.
@@ -159,7 +159,7 @@ Proof.
     intros N N' HN. apply obsEq_sym, Hk, Hsym, HN.
 Qed.
 
-(* ---------- Closed relations: expansion, ℧, fixpoints ---------- *)
+(* ---------- Closed relations: anti-reduction, ℧, fixpoints ---------- *)
 
 (* ℧ under any two stacks: both observe ℧ and nothing else, on every script *)
 Lemma err_obsEq k k' : obsEq (plug k UErr) (plug k' UErr).
@@ -169,25 +169,25 @@ Proof.
   - rewrite (observes_det _ _ _ _ H (err_observes k' s)). apply err_observes.
 Qed.
 
-Lemma TTr_expand P Q S M N M' N' : M ⤳* N -> M' ⤳* N' -> TTr P Q S N N' -> TTr P Q S M M'.
+Lemma TTr_antired P Q S M N M' N' : M ⤳* N -> M' ⤳* N' -> TTr P Q S N N' -> TTr P Q S M M'.
 Proof.
   intros H H' HN k k' Hk s T HT.
   rewrite (usteps_obsEq k _ _ H s T HT), (usteps_obsEq k' _ _ H' s T HT).
   apply HN, HT. exact Hk.
 Qed.
 
-Lemma TT_expand S M N M' N' : TTclosed S -> M ⤳* N -> M' ⤳* N' -> S N N' -> S M M'.
+Lemma TT_antired S M N M' N' : TTclosed S -> M ⤳* N -> M' ⤳* N' -> S N N' -> S M M'.
 Proof.
   intros HS H H' HN. apply HS. intros k k' Hk s T HT.
   rewrite (usteps_obsEq k _ _ H s T HT), (usteps_obsEq k' _ _ H' s T HT).
   apply Hk, HT. exact HN.
 Qed.
 
-Lemma closedR_expand P Q S M N M' N' :
+Lemma closedR_antired P Q S M N M' N' :
   closedR P Q S -> P M M -> Q M' M' -> M ⤳* N -> M' ⤳* N' -> S N N' -> S M M'.
 Proof.
   intros HC HM HM' H H' HN. apply HC; [assumption | assumption |].
-  eapply TTr_expand; [eassumption | eassumption | apply TTr_incl, HN].
+  eapply TTr_antired; [eassumption | eassumption | apply TTr_incl, HN].
 Qed.
 
 Lemma closedR_err P Q S : closedR P Q S -> P UErr UErr -> Q UErr UErr -> S UErr UErr.

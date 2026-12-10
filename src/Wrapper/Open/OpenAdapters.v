@@ -69,7 +69,7 @@ Qed.
 (* ---------- Typing ---------- *)
 
 Lemma advars_typed outer inner Σ C : forall Γ Pre M,
-  Forall (fun A => plV A = true) Γ ->
+  Forall (fun A => A ∈ᵛ L) Γ ->
   L_OSum ∣ Σ ∣ Pre ++ map (viewV inner) Γ ⊢c M : C ->
   L_OSum ∣ Σ ∣ Pre ++ map (viewV outer) Γ ⊢c advars outer inner (length Pre) Γ M : C.
 Proof.
@@ -82,7 +82,7 @@ Proof.
   - eapply typed_cren; [| exact HM]. intros x. apply nth_error_swap0.
 Qed.
 
-Lemma adaptG_typed from to Γ B P : Forall (fun A => plV A = true) Γ -> plC B = true ->
+Lemma adaptG_typed from to Γ B P : Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L ->
   L_OSum ∣ [] ∣ map (viewV from) Γ ⊢c P : viewC from B ->
   L_OSum ∣ [] ∣ map (viewV to) Γ ⊢c adaptG from to Γ B P : viewC to B.
 Proof.
@@ -93,7 +93,7 @@ Qed.
 (* ---------- The relation ---------- *)
 
 Lemma advars_rel2 aL cL aR cR κ : ok aL aR -> ok cL cR -> forall Γ Pre n ML MR,
-  Forall (fun A => plV A = true) Γ ->
+  Forall (fun A => A ∈ᵛ L) Γ ->
   crel [] 0 [] (Pre ++ envM cL cR Γ) n ML MR κ ->
   exists n', crel [] 0 [] (Pre ++ envM aL aR Γ) n' (advars aL cL (length Pre) Γ ML) (advars aR cR (length Pre) Γ MR) κ.
 Proof.
@@ -110,7 +110,7 @@ Proof.
 Qed.
 
 Lemma advars_rel1 t f κ : forall Γ Pre n ML MR,
-  Forall (fun A => plV A = true) Γ ->
+  Forall (fun A => A ∈ᵛ L) Γ ->
   crel [] 0 [] (Pre ++ envM f Source Γ) n ML MR κ ->
   exists n', crel [] 0 [] (Pre ++ envM t Source Γ) n' (advars t f (length Pre) Γ ML) MR κ.
 Proof.
@@ -128,7 +128,7 @@ Qed.
 
 (* ---------- Congruence ---------- *)
 
-Lemma boundary_adapt_open from to Γ B P : plC B = true -> L_OSum ∣ [] ∣ Γ ⊢c P : viewC from B ->
+Lemma boundary_adapt_open from to Γ B P : B ∈ᶜ L -> L_OSum ∣ [] ∣ Γ ⊢c P : viewC from B ->
   ctx_equiv L_OSum Γ (cplug (boundary_context from to B) P) (adaptC from to B P) (viewC to B).
 Proof.
   intros Hb HP. destruct (proj2 (rel_refl L_OSum) _ _ _ _ HP eq_refl) as [n Hn].
@@ -142,7 +142,7 @@ Proof.
   - unfold vsubst1. rewrite (proj2 adapt_nat). reflexivity.
 Qed.
 
-Lemma adaptC_cong from to Γ B X Y : plC B = true ->
+Lemma adaptC_cong from to Γ B X Y : B ∈ᶜ L ->
   ctx_equiv L_OSum Γ X Y (viewC from B) ->
   ctx_equiv L_OSum Γ (adaptC from to B X) (adaptC from to B Y) (viewC to B).
 Proof.
@@ -153,7 +153,7 @@ Proof.
 Qed.
 
 (* adapting a value is a congruence in the continuation *)
-Lemma adaptV_cong from to A : plV A = true -> forall Δ V K K' C,
+Lemma adaptV_cong from to A : A ∈ᵛ L -> forall Δ V K K' C,
   L_OSum ∣ [] ∣ Δ ⊢v V : viewV from A ->
   ctx_equiv L_OSum (viewV to A :: Δ) K K' C ->
   ctx_equiv L_OSum Δ (adaptV from to A V K) (adaptV from to A V K') C.
@@ -185,7 +185,7 @@ Proof.
 Qed.
 
 Lemma advars_cong outer inner C : forall Γ Pre M N,
-  Forall (fun A => plV A = true) Γ ->
+  Forall (fun A => A ∈ᵛ L) Γ ->
   ctx_equiv L_OSum (Pre ++ map (viewV inner) Γ) M N C ->
   ctx_equiv L_OSum (Pre ++ map (viewV outer) Γ) (advars outer inner (length Pre) Γ M) (advars outer inner (length Pre) Γ N) C.
 Proof.
@@ -201,7 +201,7 @@ Proof.
 Qed.
 
 Lemma adaptG_cong from to Γ B P Q :
-  Forall (fun A => plV A = true) Γ -> plC B = true ->
+  Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L ->
   ctx_equiv L_OSum (map (viewV from) Γ) P Q (viewC from B) ->
   ctx_equiv L_OSum (map (viewV to) Γ) (adaptG from to Γ B P) (adaptG from to Γ B Q) (viewC to B).
 Proof.

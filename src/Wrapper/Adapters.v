@@ -98,10 +98,10 @@ Proof.
 Qed.
 
 Lemma adapters_typed :
-  (forall A from to Σ Γ v k B, plV A = true ->
+  (forall A from to Σ Γ v k B, A ∈ᵛ L ->
      L_OSum ∣ Σ ∣ Γ ⊢v v : viewV from A -> L_OSum ∣ Σ ∣ viewV to A :: Γ ⊢c k : B ->
      L_OSum ∣ Σ ∣ Γ ⊢c adaptV from to A v k : B) /\
-  (forall B from to Σ Γ m, plC B = true ->
+  (forall B from to Σ Γ m, B ∈ᶜ L ->
      L_OSum ∣ Σ ∣ Γ ⊢c m : viewC from B -> L_OSum ∣ Σ ∣ Γ ⊢c adaptC from to B m : viewC to B).
 Proof.
   apply vty_cty_ind; intros; cbn [adaptV adaptC] in *;
@@ -130,7 +130,7 @@ Qed.
 Definition boundary_context (from to : iface) (B : cty) : cctx :=
   CAppR (Lam (TU (viewC from B)) (adaptC from to B (Force (var_vl 0)))) (VCThunk CHole).
 
-Lemma boundary_typed from to Γ B : plC B = true ->
+Lemma boundary_typed from to Γ B : B ∈ᶜ L ->
   L_OSum ∣ Γ ⊢ viewC from B ⇝c boundary_context from to B : Γ ⊢ viewC to B.
 Proof.
   intros Hb. eapply CT_AppR; [| apply VCT_Thunk, CT_Hole].

@@ -5,7 +5,7 @@
      m ∼ m'              on every script, m and m' reach the same observations
    A run that diverges or gets stuck has no execution, so it observes nothing. The step
    count is kept for unwinding. The lemmas at the end are the facts about runs that the
-   model uses: expansion along pure steps, ℧ under a stack, fix₀ loops, and the
+   model uses: anti-reduction along pure steps, ℧ under a stack, fix₀ loops, and the
    behaviour of catch, abort (through an escape) and choose. *)
 
 From Stdlib Require Import List.
@@ -99,7 +99,7 @@ Proof.
   rewrite (step_observes s _ s _ (S_Pure _ _ _ H)). apply IHusteps.
 Qed.
 
-(* expansion: running pure steps first, under any stack, changes nothing observable *)
+(* anti-reduction: running pure steps first, under any stack, changes nothing observable *)
 Lemma usteps_obsEq k M M' : M ⤳* M' -> plug k M ∼ plug k M'.
 Proof. intros H s T _. apply usteps_observes, plug_usteps, H. Qed.
 

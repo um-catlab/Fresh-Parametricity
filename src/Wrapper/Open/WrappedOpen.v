@@ -20,14 +20,14 @@ Proof. reflexivity. Qed.
 Lemma envM_TT Γ : envM Target Target Γ = envI (map trV Γ).
 Proof. unfold envM, envI. rewrite map_map. apply map_ext. intros A. now rewrite (proj1 mode_TT). Qed.
 
-Lemma upG_typed Γ B P : Forall (fun A => plV A = true) Γ -> plC B = true ->
+Lemma upG_typed Γ B P : Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L ->
   L_OSum ∣ [] ∣ Γ ⊢c P : B -> L_OSum ∣ [] ∣ map trV Γ ⊢c upG Γ B P : trC B.
 Proof.
   intros HG HB HP. apply (adaptG_typed Source Target); [exact HG | exact HB |].
   rewrite map_viewS. exact HP.
 Qed.
 
-Lemma downG_typed Γ B P : Forall (fun A => plV A = true) Γ -> plC B = true ->
+Lemma downG_typed Γ B P : Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L ->
   L_OSum ∣ [] ∣ map trV Γ ⊢c P : trC B -> L_OSum ∣ [] ∣ Γ ⊢c downG Γ B P : B.
 Proof.
   intros HG HB HP. pose proof (adaptG_typed Target Source Γ B P HG HB HP) as H.
@@ -35,7 +35,7 @@ Proof.
 Qed.
 
 (* (A) *)
-Lemma wrapped_upG Γ M B : Forall (fun A => plV A = true) Γ -> Γ ⊢L_c M : B ->
+Lemma wrapped_upG Γ M B : Forall (fun A => A ∈ᵛ L) Γ -> Γ ⊢L_c M : B ->
   ctx_equiv L_OSum (map trV Γ) (WG Γ B (trc M)) (upG Γ B M) (trC B).
 Proof.
   intros HG HM. pose proof (proj2 typed_pl _ _ _ _ HM HG) as Hb.
@@ -50,7 +50,7 @@ Proof.
 Qed.
 
 (* (B) *)
-Lemma downG_upG Γ B P : Forall (fun A => plV A = true) Γ -> plC B = true ->
+Lemma downG_upG Γ B P : Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L ->
   L_OSum ∣ [] ∣ Γ ⊢c P : B -> ctx_equiv L_OSum Γ (downG Γ B (upG Γ B P)) P B.
 Proof.
   intros HG Hb HP. destruct (proj2 (rel_refl L_OSum) _ _ _ _ HP eq_refl) as [n Hn].
@@ -63,13 +63,13 @@ Proof.
   apply downG_typed; [exact HG | exact Hb | apply upG_typed; assumption].
 Qed.
 
-Lemma upG_cong Γ B P Q : Forall (fun A => plV A = true) Γ -> plC B = true ->
+Lemma upG_cong Γ B P Q : Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L ->
   ctx_equiv L_OSum Γ P Q B -> ctx_equiv L_OSum (map trV Γ) (upG Γ B P) (upG Γ B Q) (trC B).
 Proof.
   intros HG Hb H. apply (adaptG_cong Source Target); [assumption.. |]. rewrite map_viewS. exact H.
 Qed.
 
-Lemma downG_cong Γ B P Q : Forall (fun A => plV A = true) Γ -> plC B = true ->
+Lemma downG_cong Γ B P Q : Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L ->
   ctx_equiv L_OSum (map trV Γ) P Q (trC B) -> ctx_equiv L_OSum Γ (downG Γ B P) (downG Γ B Q) B.
 Proof.
   intros HG Hb H. pose proof (adaptG_cong Target Source Γ B P Q HG Hb H) as H'.
@@ -79,7 +79,7 @@ Qed.
 (* ---------- The theorem ---------- *)
 
 Theorem wrapped_iff_literal_open Γ M N B :
-  Forall (fun A => plV A = true) Γ ->
+  Forall (fun A => A ∈ᵛ L) Γ ->
   Γ ⊢L_c M : B -> Γ ⊢L_c N : B ->
   (ctx_equiv L_OSum (map trV Γ) (WG Γ B (trc M)) (WG Γ B (trc N)) (trC B) <-> ctx_equiv L_OSum Γ M N B).
 Proof.

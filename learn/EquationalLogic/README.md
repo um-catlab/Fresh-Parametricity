@@ -19,14 +19,14 @@ This is a snapshot of `learn/realizability`, extended with a higher-order logic 
 
 Compare to Pitts top top closed relations model
 
-From the repository root, check the development with
+From the repository root, once the toolchain switch exists (see `src/README.md`), build with
 
 ```sh
-opam exec --switch=rocq-9.3 -- make -C learn/EquationalLogic check
+opam exec --switch=. -- make -C learn/EquationalLogic
 ```
 
-The build calls `autosubst` from `PATH`. To use another binary, pass `AUTOSUBST=/path/to/autosubst`.
+`make` generates `syntax/Syntax.v` and `syntax/Untyped.v` from their signatures with Autosubst, then compiles everything listed in `_RocqProject`. Rocq works out the order and writes each `.vo` next to its `.v`; `make clean` removes them.
 
-Modules are named by directory, for example `From Model Require Import Types`. The generated modules `core`, `unscoped`, `Syntax` and `Untyped` sit at the top level. Open `Model/Types.v` in VS Rocq. The local `_CoqProject` points to the compiled modules.
+Modules are named by directory, for example `From Model Require Import Types`. The modules `core`, `unscoped`, `Syntax` and `Untyped` live in `syntax/` and sit at the top level. Open `Model/Types.v` in VS Rocq; it reads `_RocqProject`.
 
-The runtime files in `syntax/autosubst/` come from [Autosubst 1.1+8.20](https://github.com/uds-psl/autosubst-ocaml/tree/d363f98386ac60df1c8d180011e991cd61aa9df5/share/coq-autosubst-ocaml), with the scope annotation in `unscoped.v` updated for Rocq 9.3.
+The runtime files `syntax/core.v` and `syntax/unscoped.v` come from [Autosubst 1.1+8.20](https://github.com/uds-psl/autosubst-ocaml/tree/d363f98386ac60df1c8d180011e991cd61aa9df5/share/coq-autosubst-ocaml), with the scope annotation in `unscoped.v` updated for Rocq 9.3. Their license is in `LICENSE.autosubst`.

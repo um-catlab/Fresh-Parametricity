@@ -3,8 +3,10 @@
 -Q autosubst ""
 -Q Language Revive.FreshParam.Language
 -Q Wrapper Revive.FreshParam.Wrapper
+-Q Wrapper2 Revive.FreshParam.Wrapper2
 -Q Realizers Revive.FreshParam.Realizers
 -Q Model Revive.FreshParam.Model
+-Q Logic Revive.FreshParam.Logic
 -arg -w -arg -notation-overridden
 
 autosubst/core.v
@@ -19,11 +21,17 @@ Language/OpSem.v
 Language/Safety.v
 Language/Syntax.v
 Language/Typing.v
+Language/Notation.v
+Language/EqTheory.v
 Model/Erase.v
 Model/Fundamental.v
+Model/EqSound.v
 Model/Model.v
 Model/SemSubst.v
 Model/TT.v
+Logic/Syntax.v
+Logic/Typing.v
+Logic/Derivations.v
 Realizers/Execution.v
 Realizers/Steps.v
 Realizers/Unwind.v
@@ -39,3 +47,4 @@ Wrapper/Step.v
 Wrapper/Subst.v
 Wrapper/Translate.v
 Wrapper/WrappedLiteral.v
+Wrapper2/Alloc.v

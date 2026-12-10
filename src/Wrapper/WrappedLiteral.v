@@ -18,8 +18,8 @@ Lemma typed_L_OSum :
 Proof. apply typed_ind; intros; try discriminate; econstructor; eauto; exact I. Qed.
 
 Lemma typed_pl :
-  (forall Σ Γ V A, L ∣ Σ ∣ Γ ⊢v V : A -> Forall (fun A => plV A = true) Γ -> plV A = true) /\
-  (forall Σ Γ M B, L ∣ Σ ∣ Γ ⊢c M : B -> Forall (fun A => plV A = true) Γ -> plC B = true).
+  (forall Σ Γ V A, L ∣ Σ ∣ Γ ⊢v V : A -> Forall (fun A => A ∈ᵛ L) Γ -> A ∈ᵛ L) /\
+  (forall Σ Γ M B, L ∣ Σ ∣ Γ ⊢c M : B -> Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L).
 Proof.
   apply typed_ind; intros; try discriminate; cbn in *; auto.
   - rewrite Forall_forall in H. apply H. eapply nth_error_In. exact e.
@@ -35,15 +35,15 @@ Proof.
   - pose proof (H H1) as HP. apply Bool.andb_true_iff in HP as [? ?]. apply H0. auto.
 Qed.
 
-Lemma closed_pl M B : [] ⊢L_c M : B -> plC B = true.
+Lemma closed_pl M B : [] ⊢L_c M : B -> B ∈ᶜ L.
 Proof. intros H. exact (proj2 typed_pl _ _ _ _ H (Forall_nil _)). Qed.
 
 (* ---------- (A), (B), and the boundary ---------- *)
 
-Lemma up_typed P B : plC B = true -> [] ∣ [] ⊢L_OSum_c P : B -> [] ∣ [] ⊢L_OSum_c up B P : trC B.
+Lemma up_typed P B : B ∈ᶜ L -> [] ∣ [] ⊢L_OSum_c P : B -> [] ∣ [] ⊢L_OSum_c up B P : trC B.
 Proof. intros Hb HP. exact (proj2 adapters_typed B Source Target _ _ _ Hb HP). Qed.
 
-Lemma down_typed P B : plC B = true -> [] ∣ [] ⊢L_OSum_c P : trC B -> [] ∣ [] ⊢L_OSum_c down B P : B.
+Lemma down_typed P B : B ∈ᶜ L -> [] ∣ [] ⊢L_OSum_c P : trC B -> [] ∣ [] ⊢L_OSum_c down B P : B.
 Proof. intros Hb HP. exact (proj2 adapters_typed B Target Source _ _ _ Hb HP). Qed.
 
 Lemma wrapped_up M B : [] ⊢L_c M : B -> ctx_equiv L_OSum [] (Wc B (trc M)) (up B M) (trC B).
@@ -58,7 +58,7 @@ Proof.
   - apply up_typed; [exact Hb | exact (proj2 typed_L_OSum _ _ _ _ HM)].
 Qed.
 
-Lemma down_up P B : plC B = true -> [] ∣ [] ⊢L_OSum_c P : B -> ctx_equiv L_OSum [] (down B (up B P)) P B.
+Lemma down_up P B : B ∈ᶜ L -> [] ∣ [] ⊢L_OSum_c P : B -> ctx_equiv L_OSum [] (down B (up B P)) P B.
 Proof.
   intros Hb HP. destruct (proj2 (rel_refl L_OSum) _ _ _ _ HP eq_refl) as [n Hn].
   destruct (proj2 (adr [] 0) B Hb Source Target [] [] n P P Hn) as [n1 H1].
@@ -67,7 +67,7 @@ Proof.
   apply down_typed; [exact Hb | apply up_typed; assumption].
 Qed.
 
-Lemma boundary_adapt from to B P : plC B = true -> [] ∣ [] ⊢L_OSum_c P : viewC from B ->
+Lemma boundary_adapt from to B P : B ∈ᶜ L -> [] ∣ [] ⊢L_OSum_c P : viewC from B ->
   ctx_equiv L_OSum [] (cplug (boundary_context from to B) P) (adaptC from to B P) (viewC to B).
 Proof.
   intros Hb HP. destruct (proj2 (rel_refl L_OSum) _ _ _ _ HP eq_refl) as [n Hn].
@@ -81,7 +81,7 @@ Proof.
   - unfold vsubst1. rewrite (proj2 adapt_nat). reflexivity.
 Qed.
 
-Lemma adapt_cong from to B X Y : plC B = true ->
+Lemma adapt_cong from to B X Y : B ∈ᶜ L ->
   ctx_equiv L_OSum [] X Y (viewC from B) -> ctx_equiv L_OSum [] (adaptC from to B X) (adaptC from to B Y) (viewC to B).
 Proof.
   intros Hb H. pose proof H as (HX & HY & _).

@@ -166,10 +166,10 @@ Lemma ok_S i : ok i Source.
 Proof. intros [? ?]; discriminate. Qed.
 
 Lemma adgen :
-  (forall A, plV A = true -> forall aL aR cL cR ΣI Γ b V W n K K' κ, ok aL aR -> ok cL cR ->
+  (forall A, A ∈ᵛ L -> forall aL aR cL cR ΣI Γ b V W n K K' κ, ok aL aR -> ok cL cR ->
      vrel πl nL ΣI Γ b V W (modeV aL aR A) -> crel πl nL ΣI (Live (modeV cL cR A) :: Γ) n K K' κ ->
      exists n', crel πl nL ΣI Γ n' (adaptV aL cL A V K) (adaptV aR cR A W K') κ) /\
-  (forall B, plC B = true -> forall fL fR tL tR ΣI Γ n ML MR, ok fL fR -> ok tL tR ->
+  (forall B, B ∈ᶜ L -> forall fL fR tL tR ΣI Γ n ML MR, ok fL fR -> ok tL tR ->
      crel πl nL ΣI Γ n ML MR (modeC fL fR B) ->
      exists n', crel πl nL ΣI Γ n' (adaptC fL tL B ML) (adaptC fR tR B MR) (modeC tL tR B)).
 Proof.
@@ -225,10 +225,10 @@ Lemma arr_eq R : App (ren_cm id id shift R) (var_vl 0) = vsubst1 (App (ren_cm id
 Proof. unfold vsubst1. cbn. f_equal. rewrite renSubst_cm, rinstInst'_cm. apply ext_cm; reflexivity. Qed.
 
 Lemma adr :
-  (forall A, plV A = true -> forall t f ΣI Γ b V V' n K K' κ,
+  (forall A, A ∈ᵛ L -> forall t f ΣI Γ b V V' n K K' κ,
      vrel πl nL ΣI Γ b V V' (modeV t Source A) -> crel πl nL ΣI (Live (modeV f Source A) :: Γ) n K K' κ ->
      forall R, R = vsubst1 K' V' -> exists n', crel πl nL ΣI Γ n' (adaptV t f A V K) R κ) /\
-  (forall B, plC B = true -> forall f t ΣI Γ n ML R,
+  (forall B, B ∈ᶜ L -> forall f t ΣI Γ n ML R,
      crel πl nL ΣI Γ n ML R (modeC f Source B) ->
      exists n', crel πl nL ΣI Γ n' (adaptC f t B ML) R (modeC t Source B)).
 Proof.

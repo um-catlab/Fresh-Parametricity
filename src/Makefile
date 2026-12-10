@@ -6,7 +6,9 @@
 #   Language/   syntax, typing, operational semantics and contextual equivalence of L and L_OSum
 #   Wrapper/    the translation from L to L_OSum, the wrapper, and wrapped ⟺ literal
 #   Realizers/  the untyped realizers: syntax, steps, execution, observation and unwinding
-#   Model/      the PER model of L: ⊤⊤, semantic types, erasure, fundamental lemma
+#   Model/      the PER model of L: ⊤⊤, semantic types, erasure, fundamental lemma,
+#               soundness of the equational theory
+#   Logic/      the logic over L: syntax, formation and derivations
 
 SYNTAX := Language/FP_syntax.v Realizers/UC_syntax.v Wrapper/Mode_syntax.v
 

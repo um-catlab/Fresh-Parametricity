@@ -10,25 +10,25 @@ Import ListNotations.
 (* ---------- L types are closed under substitution ---------- *)
 
 Definition plS (τv : nat -> vty) (τc : nat -> cty) : Prop :=
-  (forall n, plV (τv n) = true) /\ (forall n, plC (τc n) = true).
+  (forall n, (τv n) ∈ᵛ L) /\ (forall n, (τc n) ∈ᶜ L).
 
 Lemma plS_upV τv τc : plS τv τc -> plS (up_vty_vty τv) (up_vty_cty τc).
 Proof.
-  intros [Hv Hc]. unfold up_vty_vty, up_vty_cty, funcomp.
-  split; [intros [|n]; cbn; [reflexivity |] | intros n]; rewrite ?(proj1 pl_ren), ?(proj2 pl_ren); auto.
+  intros [Hv Hc]. cbn [okV okC] in *. unfold up_vty_vty, up_vty_cty, funcomp.
+  split; [intros [|n]; cbn; [reflexivity |] | intros n]; cbn [okV okC]; rewrite ?(proj1 pl_ren), ?(proj2 pl_ren); auto.
 Qed.
 
 Lemma plS_upC τv τc : plS τv τc -> plS (up_cty_vty τv) (up_cty_cty τc).
 Proof.
-  intros [Hv Hc]. unfold up_cty_vty, up_cty_cty, funcomp.
-  split; [intros n | intros [|n]; cbn; [reflexivity |]]; rewrite ?(proj1 pl_ren), ?(proj2 pl_ren); auto.
+  intros [Hv Hc]. cbn [okV okC] in *. unfold up_cty_vty, up_cty_cty, funcomp.
+  split; [intros n | intros [|n]; cbn; [reflexivity |]]; cbn [okV okC]; rewrite ?(proj1 pl_ren), ?(proj2 pl_ren); auto.
 Qed.
 
 Lemma pl_subst :
-  (forall A τv τc, plS τv τc -> plV A = true -> plV (subst_vty τv τc A) = true) /\
-  (forall B τv τc, plS τv τc -> plC B = true -> plC (subst_cty τv τc B) = true).
+  (forall A τv τc, plS τv τc -> A ∈ᵛ L -> (subst_vty τv τc A) ∈ᵛ L) /\
+  (forall B τv τc, plS τv τc -> B ∈ᶜ L -> (subst_cty τv τc B) ∈ᶜ L).
 Proof.
-  apply vty_cty_ind; cbn; intros; try discriminate; try reflexivity.
+  apply vty_cty_ind; cbn; intros; cbn [okV okC] in *; try discriminate; try reflexivity.
   - apply (proj1 H).
   - apply andb_true_iff in H2 as [? ?]. apply andb_true_iff; auto.
   - auto.
@@ -41,10 +41,10 @@ Qed.
 Definition okS (ℓ : lang) (τv : nat -> vty) (τc : nat -> cty) : Prop :=
   match ℓ with L => plS τv τc | L_OSum => True end.
 
-Lemma okV_subst ℓ A τv τc : okS ℓ τv τc -> okV ℓ A -> okV ℓ (subst_vty τv τc A).
+Lemma okV_subst ℓ A τv τc : okS ℓ τv τc -> A ∈ᵛ ℓ -> (subst_vty τv τc A) ∈ᵛ ℓ.
 Proof. destruct ℓ; cbn; [apply (proj1 pl_subst) | auto]. Qed.
 
-Lemma okC_subst ℓ B τv τc : okS ℓ τv τc -> okC ℓ B -> okC ℓ (subst_cty τv τc B).
+Lemma okC_subst ℓ B τv τc : okS ℓ τv τc -> B ∈ᶜ ℓ -> (subst_cty τv τc B) ∈ᶜ ℓ.
 Proof. destruct ℓ; cbn; [apply (proj2 pl_subst) | auto]. Qed.
 
 Lemma okS_upV ℓ τv τc : okS ℓ τv τc -> okS ℓ (up_vty_vty τv) (up_vty_cty τc).
@@ -225,14 +225,14 @@ Proof.
     [injection Hx as <-; exact HW | injection Hx as <-; exact HV | constructor; exact Hx].
 Qed.
 
-Lemma okS_instV ℓ A : okV ℓ A -> okS ℓ (scons A var_vty) var_cty.
+Lemma okS_instV ℓ A : A ∈ᵛ ℓ -> okS ℓ (scons A var_vty) var_cty.
 Proof. destruct ℓ; [intros H; split; [intros [|n]; [exact H | reflexivity] | reflexivity] | auto]. Qed.
 
-Lemma okS_instC ℓ B : okC ℓ B -> okS ℓ var_vty (scons B var_cty).
+Lemma okS_instC ℓ B : B ∈ᶜ ℓ -> okS ℓ var_vty (scons B var_cty).
 Proof. destruct ℓ; [intros H; split; [reflexivity | intros [|n]; [exact H | reflexivity]] | auto]. Qed.
 
 Lemma typed_tsubstV ℓ Σ Γ M B A :
-  ℓ ∣ shiftV Σ ∣ shiftV Γ ⊢c M : B -> okV ℓ A -> ℓ ∣ Σ ∣ Γ ⊢c tsubstV M A : vinst B A.
+  ℓ ∣ shiftV Σ ∣ shiftV Γ ⊢c M : B -> A ∈ᵛ ℓ -> ℓ ∣ Σ ∣ Γ ⊢c tsubstV M A : vinst B A.
 Proof.
   intros HM HA.
   assert (E : forall C, subst_vty (scons A var_vty) var_cty (ren_vty shift id C) = C).
@@ -246,7 +246,7 @@ Proof.
 Qed.
 
 Lemma typed_tsubstC ℓ Σ Γ M B B' :
-  ℓ ∣ shiftC Σ ∣ shiftC Γ ⊢c M : B -> okC ℓ B' -> ℓ ∣ Σ ∣ Γ ⊢c tsubstC M B' : cinst B B'.
+  ℓ ∣ shiftC Σ ∣ shiftC Γ ⊢c M : B -> B' ∈ᶜ ℓ -> ℓ ∣ Σ ∣ Γ ⊢c tsubstC M B' : cinst B B'.
 Proof.
   intros HM HB.
   assert (E : forall C, subst_vty var_vty (scons B' var_cty) (ren_vty id shift C) = C).
@@ -279,7 +279,7 @@ Qed.
 
 (* ---------- Preservation ---------- *)
 
-Lemma okC_arr ℓ A B : okC ℓ (TArr A B) -> okC ℓ B.
+Lemma okC_arr ℓ A B : (TArr A B) ∈ᶜ ℓ -> B ∈ᶜ ℓ.
 Proof. destruct ℓ; cbn; [intros H; apply andb_true_iff in H; tauto | auto]. Qed.
 
 Ltac inv_typed :=
