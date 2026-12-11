@@ -10,30 +10,7 @@ From Revive.FreshParam.Language Require Import Safety.
 From Revive.FreshParam.Wrapper Require Import Adequacy AdapterRel.
 Import ListNotations.
 
-(* ---------- L programs are L_OSum programs, at L types ---------- *)
-
-Lemma typed_L_OSum :
-  (forall Σ Γ V A, L ∣ Σ ∣ Γ ⊢v V : A -> L_OSum ∣ Σ ∣ Γ ⊢v V : A) /\
-  (forall Σ Γ M B, L ∣ Σ ∣ Γ ⊢c M : B -> L_OSum ∣ Σ ∣ Γ ⊢c M : B).
-Proof. apply typed_ind; intros; try discriminate; econstructor; eauto; exact I. Qed.
-
-Lemma typed_pl :
-  (forall Σ Γ V A, L ∣ Σ ∣ Γ ⊢v V : A -> Forall (fun A => A ∈ᵛ L) Γ -> A ∈ᵛ L) /\
-  (forall Σ Γ M B, L ∣ Σ ∣ Γ ⊢c M : B -> Forall (fun A => A ∈ᵛ L) Γ -> B ∈ᶜ L).
-Proof.
-  apply typed_ind; intros; try discriminate; cbn in *; auto.
-  - rewrite Forall_forall in H. apply H. eapply nth_error_In. exact e.
-  - apply Bool.andb_true_iff. auto.
-  - apply Bool.andb_true_iff. split; [exact o | apply H; constructor; auto].
-  - apply H in H1. apply Bool.andb_true_iff in H1 as [_ ?]. exact H1.
-  - apply H. unfold shiftV. apply Forall_map. eapply Forall_impl; [| exact H0].
-    intros A HA. exact (okV_ren L A shift id HA).
-  - exact (okC_subst L B _ _ (okS_instV L A o) (H H0)).
-  - apply H. unfold shiftC. apply Forall_map. eapply Forall_impl; [| exact H0].
-    intros A HA. exact (okV_ren L A id shift HA).
-  - exact (okC_subst L B _ _ (okS_instC L B' o) (H H0)).
-  - pose proof (H H1) as HP. apply Bool.andb_true_iff in HP as [? ?]. apply H0. auto.
-Qed.
+(* ---------- Closed L programs have L types ---------- *)
 
 Lemma closed_pl M B : [] ⊢L_c M : B -> B ∈ᶜ L.
 Proof. intros H. exact (proj2 typed_pl _ _ _ _ H (Forall_nil _)). Qed.

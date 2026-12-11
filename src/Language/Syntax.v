@@ -27,8 +27,9 @@ Definition tsubstC (M : cm) (B : cty) : cm := subst_cm var_vty (scons B var_cty)
 Definition shiftV (Γ : list vty) : list vty := map (ren_vty shift id) Γ.
 Definition shiftC (Γ : list vty) : list vty := map (ren_vty id shift) Γ.
 
-(* past two new variables *)
+(* past two, and three, new variables *)
 Definition sh2 (n : nat) : nat := S (S n).
+Definition sh3 (n : nat) : nat := S (S (S n)).
 
 Scheme vty_ind' := Induction for vty Sort Prop
   with cty_ind' := Induction for cty Sort Prop.

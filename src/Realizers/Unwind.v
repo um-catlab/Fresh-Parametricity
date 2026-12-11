@@ -23,6 +23,8 @@ Inductive apV (m : nat) : uv -> uv -> Prop :=
 | AV_Tru : apV m UTru UTru
 | AV_Fls : apV m UFls UFls
 | AV_Pair V V' W W' : apV m V V' -> apV m W W' -> apV m (UPair V W) (UPair V' W')
+| AV_Zero : apV m UZero UZero
+| AV_Succ V V' : apV m V V' -> apV m (USucc V) (USucc V')
 | AV_Thunk M M' : apC m M M' -> apV m (UThunk M) (UThunk M')
 with apC (m : nat) : uc -> uc -> Prop :=
 | AC_Force V V' : apV m V V' -> apC m (UForce V) (UForce V')
@@ -31,6 +33,8 @@ with apC (m : nat) : uc -> uc -> Prop :=
 | AC_RecB V V' M M' N N' :
     apV m V V' -> apC m M M' -> apC m N N' -> apC m (URecB V M N) (URecB V' M' N')
 | AC_RecProd V V' M M' : apV m V V' -> apC m M M' -> apC m (URecProd V M) (URecProd V' M')
+| AC_RecNat V V' M M' N N' :
+    apV m V V' -> apC m M M' -> apC m N N' -> apC m (URecNat V M N) (URecNat V' M' N')
 | AC_Halt V V' : apV m V V' -> apC m (UHalt V) (UHalt V')
 | AC_Err : apC m UErr UErr
 | AC_Fix M M' : apC m M M' -> apC m (UFix M) (UFix M')
@@ -137,6 +141,8 @@ Proof. intros H. do 3 constructor. apply ap_plug2; [apply apK_ren, H | do 2 cons
 Ltac inv_ap := repeat match goal with
   | H : apV _ (UThunk _) _ |- _ => inversion H; subst; clear H
   | H : apV _ (UPair _ _) _ |- _ => inversion H; subst; clear H
+  | H : apV _ UZero _ |- _ => inversion H; subst; clear H
+  | H : apV _ (USucc _) _ |- _ => inversion H; subst; clear H
   | H : apV _ UTru _ |- _ => inversion H; subst; clear H
   | H : apV _ UFls _ |- _ => inversion H; subst; clear H
   | H : apC _ (ULam _) _ |- _ => inversion H; subst; clear H
@@ -152,6 +158,8 @@ Proof.
   - eexists; split; [constructor | eapply (proj2 (ap_mono _)); [eassumption | lia]].
   - eexists; split; [constructor | eapply (proj2 (ap_mono _)); [eassumption | lia]].
   - eexists; split; [constructor |]. apply ap_usubst2; eapply ap_mono; eauto.
+  - eexists; split; [constructor | eapply (proj2 (ap_mono _)); [eassumption | lia]].
+  - eexists; split; [constructor |]. apply ap_usubst1; eapply ap_mono; eauto.
   - (* fix against fix *)
     eexists; split; [constructor |]. apply ap_usubst1; [eapply ap_mono; eauto |].
     constructor. constructor. eapply ap_mono; eauto.
@@ -176,6 +184,8 @@ Proof.
     repeat match goal with
     | H : apV _ _ (UThunk _) |- _ => inversion H; subst; clear H
     | H : apV _ _ (UPair _ _) |- _ => inversion H; subst; clear H
+    | H : apV _ _ UZero |- _ => inversion H; subst; clear H
+    | H : apV _ _ (USucc _) |- _ => inversion H; subst; clear H
     | H : apV _ _ UTru |- _ => inversion H; subst; clear H
     | H : apV _ _ UFls |- _ => inversion H; subst; clear H
     | H : apC _ _ (ULam _) |- _ => inversion H; subst; clear H
@@ -186,6 +196,8 @@ Proof.
   - eexists; split; [left; constructor | assumption].
   - eexists; split; [left; constructor | assumption].
   - eexists; split; [left; constructor | apply ap_usubst2; assumption].
+  - eexists; split; [left; constructor | assumption].
+  - eexists; split; [left; constructor | apply ap_usubst1; assumption].
   - eexists; split; [left; constructor |]. apply ap_usubst1; [assumption |]. do 2 constructor. assumption.
   - (* fixₙ₊₁ against fixₙ₊₁ *)
     eexists; split; [left; constructor |]. apply ap_usubst1; [assumption |]. do 2 constructor. assumption.

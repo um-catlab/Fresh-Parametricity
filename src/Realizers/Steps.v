@@ -1,6 +1,7 @@
 (* One-step reduction of the realizers (syntax in UC.sig).
-     v ::= x | true | false | (v, v) | thunk m
-     m ::= force v | λx. m | m v | rec_𝔹 v {m | m} | rec_× v {x, y. m} | halt v | ℧
+     v ::= x | true | false | (v, v) | zero | succ v | thunk m
+     m ::= force v | λx. m | m v | rec_𝔹 v {m | m} | rec_× v {x, y. m} | rec_ℕ v {m | x. m}
+         | halt v | ℧
          | fix x. m | fixₙ x. m | catch x. m | abort m | choose m m
    The only evaluation context is application to a value, so a computation is a head
    under a stack k = [v₁; …; vₙ] of arguments, plug k m = m v₁ ⋯ vₙ.
@@ -38,6 +39,8 @@ Inductive ustep : uc -> uc -> Prop :=
 | US_RecT M N :      URecB UTru M N ⤳ M
 | US_RecF M N :      URecB UFls M N ⤳ N
 | US_RecProd V W M : URecProd (UPair V W) M ⤳ usubst2 M V W
+| US_RecZ M N :      URecNat UZero M N ⤳ M
+| US_RecS V M N :    URecNat (USucc V) M N ⤳ usubst1 N V
 | US_Fix M :         UFix M ⤳ usubst1 M (UThunk (UFix M))
 | US_FixS n M :      UFixN (S n) M ⤳ usubst1 M (UThunk (UFixN n M))
 | US_Fix0 M :        UFixN 0 M ⤳ UFixN 0 M

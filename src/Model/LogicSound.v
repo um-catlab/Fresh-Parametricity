@@ -675,3 +675,24 @@ Proof.
   intros D η γ δ. apply (deriv_sound _ _ _ _ D (LT_nil _ _) Hφ η γ δ); [| | exact I];
     intros [|n] ? E; discriminate E.
 Qed.
+
+(* ---------- From the logic to semantic equivalence ---------- *)
+
+(* An equation the logic proves, with no logical hypotheses, relates the two programs at
+   every pair of related environments γ ~ γ':
+     γ M ~ γ' M     the fundamental lemma
+     γ' M ≈ γ' N    soundness, read at the right-hand environment
+   joined by closure of ⟦B⟧ᶜ under the right-hand PER. *)
+Theorem deriv_models Γ M N B :
+  Γ ⊢L_c M : B -> Γ ⊢L_c N : B ->
+  Γ ⨾ [] ⨾ [] ⊩ M =ᶜ[B] N -> Γ ⊨c erc M ≈ erc N : B.
+Proof.
+  intros HM HN D ρ γ γ' Hρ HG.
+  destruct (relC_sat (denC B) ρ Hρ) as [_ Hr].
+  apply (Hr _ _ (subst_uc γ' (erc M))); [exact (proj2 fundamental _ _ _ _ HM ρ γ γ' Hρ HG) |].
+  pose (δ := fun _ : nat => existT carrierK KProp True : dyn).
+  pose proof (deriv_sound _ _ _ _ D (LT_nil _ _)
+    (L_Eq _ _ (TU B) _ _ (T_Thunk _ _ _ _ _ HM) (T_Thunk _ _ _ _ _ HN))
+    (envR ρ) γ' δ (ctxRel_diagR _ _ _ _ HG)) as H.
+  apply uR_thunk. apply H; [intros [|n] ? E; discriminate E | exact I].
+Qed.

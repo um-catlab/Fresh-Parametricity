@@ -9,6 +9,7 @@
 #   Model/      the PER model of L: ⊤⊤, semantic types, erasure, fundamental lemma,
 #               soundness of the equational theory
 #   Logic/      the logic over L: syntax, formation and derivations
+#   TODO/       the last step to contextual equivalence in L_OSum, with the name library
 
 SYNTAX := Language/FP_syntax.v Realizers/UC_syntax.v Wrapper/Mode_syntax.v
 

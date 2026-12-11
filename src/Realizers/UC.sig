@@ -1,4 +1,4 @@
--- The realizers: untyped CBPV with booleans, pairs, error, recursion, undelimited control and a
+-- The realizers: untyped CBPV with booleans, pairs, natural numbers, error, recursion, undelimited control and a
 -- scripted binary choice. L terms are realized by erasing their types (ΛX. M and M[A] erase to M).
 -- Variable sort: uv (value variables).
 
@@ -11,6 +11,9 @@ uc : Type
 UTru   : uv
 UFls   : uv
 UPair  : uv -> uv -> uv
+-- natural numbers: data for the name library (L programs never use them)
+UZero  : uv
+USucc  : uv -> uv
 UThunk : uc -> uv
 
 -- computations
@@ -19,6 +22,7 @@ ULam     : (bind uv in uc) -> uc
 UApp     : uc -> uv -> uc
 URecB    : uv -> uc -> uc -> uc
 URecProd : uv -> (bind uv,uv in uc) -> uc
+URecNat  : uv -> uc -> (bind uv in uc) -> uc
 UHalt    : uv -> uc
 UErr     : uc
 UFix     : (bind uv in uc) -> uc

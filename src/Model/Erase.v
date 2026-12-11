@@ -1,6 +1,6 @@
 (* Type erasure from L to the realizers: ΛX. M, M[A], ΛX̲. M and M[B̲] erase to M,
    and type annotations are dropped. The constructs of L_OSum alone (case names, inj, new,
-   rec_OSum) are sent to dummies; only terms of L are erased meaningfully.
+   rec_OSum) are sent to dummies here; Compile.v compiles them through the name library.
    Erasure commutes with substitution and simulates the operational semantics by pure
    steps, so a closed program of type Obs and its erasure have the same outcome:
      halts P b ⟹ ⌊P⌋ observes halt ⌊b⌋,  errs P ⟹ ⌊P⌋ observes ℧,  diverges P ⟹ ⌊P⌋

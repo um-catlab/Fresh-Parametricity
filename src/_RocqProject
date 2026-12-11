@@ -8,6 +8,7 @@
 -Q Model Revive.FreshParam.Model
 -Q Logic Revive.FreshParam.Logic
 -Q Examples Revive.FreshParam.Examples
+-Q TODO Revive.FreshParam.TODO
 -arg -w -arg -notation-overridden
 
 autosubst/core.v
@@ -24,7 +25,14 @@ Language/Syntax.v
 Language/Typing.v
 Language/Notation.v
 Language/EqTheory.v
+Language/ToL.v
+Language/ToLTerm.v
+Language/ToLCtx.v
 Model/Erase.v
+Model/Compile.v
+Model/AllocOk.v
+Model/ToLErase.v
+Model/Congruence.v
 Model/Fundamental.v
 Model/EqSound.v
 Model/Model.v
@@ -39,6 +47,7 @@ Model/LogicConv.v
 Model/LogicConnectives.v
 Model/LogicIdExt.v
 Model/LogicSound.v
+Model/LogicOSum.v
 Logic/Syntax.v
 Logic/Typing.v
 Logic/TypingSubst.v
@@ -62,3 +71,23 @@ Wrapper/Subst.v
 Wrapper/Translate.v
 Wrapper/WrappedLiteral.v
 Wrapper2/Alloc.v
+TODO/Library.v
+TODO/Replay/Effects.v
+TODO/Replay/Labels.v
+TODO/Replay/Code.v
+TODO/Replay/Good.v
+TODO/Replay/Script.v
+TODO/Replay/Run.v
+TODO/Replay/Methods.v
+TODO/Replay/Match.v
+TODO/Replay/Lies.v
+TODO/Replay/Follow.v
+TODO/Replay/Copies.v
+TODO/Replay/State.v
+TODO/Replay/Ticks.v
+TODO/Replay/Reflect.v
+TODO/Replay/Invariant.v
+TODO/Replay/Occurrences.v
+TODO/Replay/Complete.v
+TODO/Replay/Instance.v
+TODO/Construct.v
